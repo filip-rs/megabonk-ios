@@ -269,11 +269,13 @@ void il2cpp_codegen_register(const Il2CppCodeRegistration* const codeRegistratio
 typedef void (*CodegenRegistrationFunction)();
 
 extern "C" void bonk_register_runtime_natives(); // bonk_runtime_natives.cpp
+extern "C" __attribute__((weak)) void bonk_platform_started(); // optional: the platform's main (iOS crash diagnostics)
 
 static void BonkCodegenRegistration()
 {
     LoadImage();
     bonk_register_runtime_natives();
+    if (bonk_platform_started) bonk_platform_started(); // after the engine's own startup, before managed code runs
     il2cpp_codegen_register((const Il2CppCodeRegistration*)(bonk_image_base + bonk_registration[0]),
                             (const Il2CppMetadataRegistration*)(bonk_image_base + bonk_registration[1]),
                             (const Il2CppCodeGenOptions*)(bonk_image_base + bonk_registration[2]));

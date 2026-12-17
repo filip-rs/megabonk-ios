@@ -152,7 +152,10 @@ internal sealed class PortBuild
     /// Writes the data image to imagePath and generates the glue sources into genDir: the function table, native entry
     /// slots, bridges to native functions, internal-call bridges and the registration addresses.
     /// </summary>
-    public async Task<Glue> GenerateGlueAsync(NativeTarget target, Runtime runtime, string genDir, string imagePath, string? refPath, bool genericOnly)
+    /// <param name="platformManagedDir">The target platform's managed engine assemblies (for engine callbacks the game's
+    /// own assemblies lack), or null when the game's player is the target platform's.</param>
+    public async Task<Glue> GenerateGlueAsync(NativeTarget target, Runtime runtime, string genDir, string imagePath, string? refPath, bool genericOnly,
+        string? platformManagedDir = null)
     {
         Directory.CreateDirectory(genDir);
         bool sysv = target.Name == NativeTarget.LinuxX64.Name; // System V passthrough available (x86-64 hosts the original ABI)
@@ -299,6 +302,18 @@ internal sealed class PortBuild
                           string.Concat(icalls.Problems.GroupBy(p => p.Problem.StartsWith("structure", StringComparison.Ordinal) ? "structure by value" : p.Problem)
                               .Select(g => $"; {g.Count()} {g.Key}")));
         await File.WriteAllLinesAsync(Path.Combine(genDir, "icalls-without-bridge.txt"), icalls.Problems.Select(p => $"{p.Name}\t{p.Problem}"));
+
+        // ---- Engine callbacks the target's player expects but the game's assemblies lack ----
+        var (callbacks, callbacksSkipped) = platformManagedDir is null ? ([], []) : PlatformCallbacks.Find(platformManagedDir, metadata);
+        await File.WriteAllLinesAsync(Path.Combine(genDir, "engine-callbacks.txt"),
+            callbacks.Select(c => $"stand-in\t{c.Type}::{c.Method}").Concat(callbacksSkipped.Select(s => $"none\t{s}")));
+        gen.Append("struct BonkEngineCallback { const char* type; const char* method; int parameterCount; char ret; };\n");
+        gen.Append("extern \"C\" const BonkEngineCallback bonk_engine_callbacks[] = {\n");
+        foreach (var c in callbacks) gen.Append($"  {{\"{c.Type}\", \"{c.Method}\", {c.ParameterCount}, '{c.Return}'}},\n");
+        gen.Append($"  {{nullptr, nullptr, 0, 0}},\n}};\nextern \"C\" const u64 bonk_engine_callback_count = {callbacks.Count};\n");
+        if (platformManagedDir is not null)
+            Console.WriteLine($"engine callbacks missing from the game's assemblies: {callbacks.Count} with stand-ins, {callbacksSkipped.Count} on stripped classes" +
+                              (callbacks.Count > 0 ? $" ({string.Join(", ", callbacks.Take(6).Select(c => c.Type.Split('.')[^1] + "::" + c.Method))}{(callbacks.Count > 6 ? ", ..." : "")})" : ""));
 
         var genSrc = Path.Combine(genDir, "bonk_gen.cpp");
         await File.WriteAllTextAsync(genSrc, gen.ToString());

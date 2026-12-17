@@ -44,7 +44,8 @@ internal static partial class IosCommand
         var runtime = await pb.BuildRuntimeAsync(target, Path.Combine(outDir, "runtime-obj"));
         var shards = await pb.CompileShardsAsync(target, Path.Combine(outDir, "xlat-obj"));
         var genDir = Path.Combine(outDir, "gen");
-        var glue = await pb.GenerateGlueAsync(target, runtime, genDir, Path.Combine(appDir, "bonk-image.bin"), opts.Get("ref"), false);
+        var glue = await pb.GenerateGlueAsync(target, runtime, genDir, Path.Combine(appDir, "bonk-image.bin"), opts.Get("ref"), false,
+            Path.Combine(pb.PlaybackEngines, "iOSSupport", "Variations", "il2cpp", "Managed"));
         await pb.CompileGlueAsync(target, runtime, glue);
 
         // ---- Unity player: Trampoline sources + registration + our main ----

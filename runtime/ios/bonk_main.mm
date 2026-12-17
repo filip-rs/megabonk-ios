@@ -3,6 +3,8 @@
 // UnityFramework class directly.
 #include "UnityFramework/UnityFramework.h"
 #include <fcntl.h>
+#include <signal.h>
+#include <sys/ucontext.h>
 #include <unistd.h>
 #include <cstdio>
 
@@ -28,11 +30,52 @@ static void RedirectLog()
     setvbuf(stderr, nullptr, _IONBF, 0);
 }
 
+/// Prints the fault and a frame-pointer backtrace (offsets into the executable, for llvm-symbolizer on the build
+/// machine) to the log, then re-raises the signal so iOS writes its crash report as usual.
+static void CrashHandler(int sig, siginfo_t* info, void* context)
+{
+    static volatile sig_atomic_t entered = 0;
+    if (!entered)
+    {
+        entered = 1;
+        const uintptr_t base = (uintptr_t)&_mh_execute_header;
+        auto* uc = (ucontext_t*)context;
+        uintptr_t pc = (uintptr_t)__darwin_arm_thread_state64_get_pc(uc->uc_mcontext->__ss);
+        uintptr_t lr = (uintptr_t)__darwin_arm_thread_state64_get_lr(uc->uc_mcontext->__ss);
+        uintptr_t fp = (uintptr_t)__darwin_arm_thread_state64_get_fp(uc->uc_mcontext->__ss);
+        char line[160];
+        int n = snprintf(line, sizeof line, "\n[bonk] fatal signal %d at address %p; executable base %p\n[bonk]   pc +0x%lx\n[bonk]   lr +0x%lx\n",
+                         sig, info->si_addr, (void*)base, (unsigned long)(pc - base), (unsigned long)(lr - base));
+        write(STDERR_FILENO, line, n);
+        for (int depth = 0; fp && depth < 128; depth++)
+        {
+            uintptr_t ret = ((uintptr_t*)fp)[1], next = ((uintptr_t*)fp)[0];
+            n = snprintf(line, sizeof line, "[bonk]   +0x%lx\n", (unsigned long)(ret - base));
+            write(STDERR_FILENO, line, n);
+            if (next <= fp) break;
+            fp = next;
+        }
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+extern "C" void bonk_platform_started()
+{
+    struct sigaction sa = {};
+    sa.sa_sigaction = CrashHandler;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigemptyset(&sa.sa_mask);
+    const int signals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
+    for (int sig : signals) sigaction(sig, &sa, nullptr);
+}
+
 int main(int argc, char* argv[])
 {
     @autoreleasepool
     {
         RedirectLog();
+        bonk_platform_started();
         UnityFramework* ufw = [UnityFramework getInstance];
         if (![ufw appController]) [ufw setExecuteHeader: &_mh_execute_header];
         [ufw runUIApplicationMainWithArgc: argc argv: argv];

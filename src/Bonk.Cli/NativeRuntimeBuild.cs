@@ -37,6 +37,7 @@ internal static class NativeRuntimeBuild
     public static IReadOnlyDictionary<string, string> DefaultOverrides(string repoRuntimeDir) => new Dictionary<string, string>
     {
         ["metadata/GenericMethod.cpp"] = Path.Combine(repoRuntimeDir, "il2cpp-overrides", "bonk_GenericMethod.cpp"),
+        ["il2cpp-api.cpp"] = Path.Combine(repoRuntimeDir, "il2cpp-overrides", "bonk_il2cpp-api.cpp"),
     };
 
     private sealed record Unit(string Group, string Source, string Object, IReadOnlyList<string> Args, bool IsC);
