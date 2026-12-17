@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Xml.Linq;
 
 namespace Bonk.Cli;
 
@@ -76,7 +75,9 @@ internal static partial class IosCommand
         Console.WriteLine($"linked {exe} ({new FileInfo(exe).Length / 1e6:F0} MB, {lsw.Elapsed.TotalSeconds:F0}s)");
 
         // ---- Bundle: Info.plist, Data ----
-        await WriteInfoPlistAsync(Path.Combine(iosRef, "Info.plist"), Path.Combine(appDir, "Info.plist"), name, bundleId, opts.Get("orientation") ?? "landscape");
+        var sdkVersion = Regex.Match(Path.GetFileName(sdk.TrimEnd('/')), @"\d+(\.\d+)*").Value is { Length: > 0 } v ? v
+            : File.Exists(Path.Combine(sdk, "SDKSettings.json")) ? Regex.Match(await File.ReadAllTextAsync(Path.Combine(sdk, "SDKSettings.json")), "\"Version\"\\s*:\\s*\"([0-9.]+)\"").Groups[1].Value : "";
+        await WriteInfoPlistAsync(Path.Combine(iosRef, "Info.plist"), Path.Combine(appDir, "Info.plist"), name, bundleId, opts.Get("orientation") ?? "landscape", sdkVersion);
         CopyData(dataSrc, Path.Combine(appDir, "Data"), pb.Game.DataDir);
 
         // ---- Unsigned IPA ----
@@ -161,42 +162,36 @@ internal static partial class IosCommand
         return objects.Order(StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>The exported Info.plist with names filled in, a plain launch screen (no storyboard) and the orientation.</summary>
-    private static async Task WriteInfoPlistAsync(string template, string output, string name, string bundleId, string orientation)
+    /// <summary>
+    /// The exported Info.plist with names filled in, a plain launch screen (no storyboard) and the orientation, written
+    /// as a binary plist like Xcode does.
+    /// </summary>
+    private static Task WriteInfoPlistAsync(string template, string output, string name, string bundleId, string orientation, string sdkVersion)
     {
-        var doc = XDocument.Load(template);
-        var dict = doc.Root!.Element("dict")!;
-        void Set(string key, XElement value)
-        {
-            var k = dict.Elements("key").FirstOrDefault(e => e.Value == key);
-            if (k is null) { dict.Add(new XElement("key", key), value); return; }
-            ((XElement)k.NextNode!).ReplaceWith(value);
-        }
-        void Remove(string key)
-        {
-            var k = dict.Elements("key").FirstOrDefault(e => e.Value == key);
-            if (k is null) return;
-            k.NextNode!.Remove();
-            k.Remove();
-        }
-        Set("CFBundleExecutable", new XElement("string", name));
-        Set("CFBundleIdentifier", new XElement("string", bundleId));
-        Set("CFBundleName", new XElement("string", name));
-        Set("CFBundleDisplayName", new XElement("string", name));
-        foreach (var k in dict.Elements("key").Select(e => e.Value).Where(v => v.StartsWith("UILaunchStoryboardName", StringComparison.Ordinal)).ToList()) Remove(k);
-        Set("UILaunchScreen", new XElement("dict"));
-        Set("MinimumOSVersion", new XElement("string", NativeTarget.IosMinVersion));
-        Set("CFBundleSupportedPlatforms", new XElement("array", new XElement("string", "iPhoneOS")));
-        Set("DTPlatformName", new XElement("string", "iphoneos"));
-        Set("UIDeviceFamily", new XElement("array", new XElement("integer", 1), new XElement("integer", 2)));
-        Set("UIFileSharingEnabled", new XElement("true"));
-        Set("LSSupportsOpeningDocumentsInPlace", new XElement("true"));
-        string[] orientations = orientation == "portrait"
-            ? ["UIInterfaceOrientationPortrait"]
-            : ["UIInterfaceOrientationLandscapeRight", "UIInterfaceOrientationLandscapeLeft"];
-        Set("UISupportedInterfaceOrientations", new XElement("array", orientations.Select(o => new XElement("string", o))));
-        await using var w = File.Create(output);
-        await doc.SaveAsync(w, SaveOptions.None, CancellationToken.None);
+        var d = Plist.ReadXml(template);
+        d["CFBundleExecutable"] = name;
+        d["CFBundleIdentifier"] = bundleId;
+        d["CFBundleName"] = name;
+        d["CFBundleDisplayName"] = name;
+        d["CFBundleVersion"] = "1";
+        foreach (var key in d.Select(kv => kv.Key).Where(k => k.StartsWith("UILaunchStoryboardName", StringComparison.Ordinal)).ToList()) d.Remove(key);
+        d["UILaunchScreen"] = new PlistDict();
+        d["MinimumOSVersion"] = NativeTarget.IosMinVersion;
+        d["CFBundleSupportedPlatforms"] = new List<object> { "iPhoneOS" };
+        d["DTPlatformName"] = "iphoneos";
+        d["DTPlatformVersion"] = sdkVersion;
+        d["DTSDKName"] = "iphoneos" + sdkVersion;
+        d["UIDeviceFamily"] = new List<object> { 1L, 2L };
+        d["UIFileSharingEnabled"] = true;
+        d["LSSupportsOpeningDocumentsInPlace"] = true;
+        d["UISupportedInterfaceOrientations"] = orientation == "portrait"
+            ? new List<object> { "UIInterfaceOrientationPortrait" }
+            : new List<object> { "UIInterfaceOrientationLandscapeRight", "UIInterfaceOrientationLandscapeLeft" };
+        foreach (var kv in d.ToList())
+            if (kv.Value is string v && v.Contains("$(") || kv.Value is string w && w.Contains("${"))
+                throw new InvalidDataException($"Info.plist: {kv.Key} still has an unexpanded variable ({kv.Value})");
+        Plist.WriteBinary(d, output);
+        return Task.CompletedTask;
     }
 
     /// <summary>
