@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Bonk.Elf/Bonk.Elf.csproj" />
+    <PackageReference Include="Iced" Version="1.21.0" />
   </ItemGroup>
 </Project>

@@ -22,6 +22,9 @@ namespace Bonk.Cli
                     "inspect" => await InspectCommand.RunAsync(opts),
                     "reference" => await ReferenceCommand.RunAsync(opts),
                     "match-runtime" => await MatchRuntimeCommand.RunAsync(opts),
+                    "translate" => await TranslateCommand.RunAsync(opts),
+                    "loopback" => await LoopbackCommand.RunAsync(opts),
+                    "registration" => await RegistrationCommand.RunAsync(opts),
                     _ => Unknown(args[0]),
                 };
             }
@@ -53,6 +56,10 @@ namespace Bonk.Cli
                                  Unity version, plus a relink that keeps every libil2cpp function.
                   match-runtime  Name the game's stripped IL2CPP runtime functions against the reference and
                                  split .text into generated code (translate) and runtime (bridge).
+                  translate      Translate the generated code from x86-64 to C++ (work/translated).
+                  registration   Read the IL2CPP code registration and check every native entry point is translated.
+                  loopback       Link the translation into an LD_PRELOAD library that runs it inside the real
+                                 Linux player (work/loopback/libbonk_loopback.so).
 
                 common options:
                   --game <dir>     Game install folder (default: auto-detect Steam 'Megabonk').
@@ -64,6 +71,13 @@ namespace Bonk.Cli
                 reference options:
                   --unity <path>   Unity editor executable (default: Unity Hub install of the game's version).
                   --config <name>  IL2CPP compiler configuration: Release (default), Master, Debug.
+
+                translate options:
+                  --sample <n>     Translate a random sample of n functions (--seed <s>).
+                  --only <a,b>     Translate only the functions starting at these hex addresses.
+                  --compile        Compile the output with clang++ (--cxx, --target <triple>, --jobs <n>).
+                  --no-comments    Leave out the original instructions as comments.
+                  --exact-nan      Reproduce x86 NaN bit patterns exactly (small cost per float op).
 
                 match-runtime options:
                   --ref <a,b>      Reference build folders, comma-separated

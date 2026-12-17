@@ -20,7 +20,7 @@ iPhones need ARM64, and the original IL is not shipped, so Unity's normal iOS bu
 3. Adds **touch controls** (joystick, camera drag, action buttons) as a native overlay.
 4. **Packages and signs** the app with your certificate and provisioning profile.
 
-There's also a **Linux loopback mode** (planned) that runs the translated code inside the real Linux game, so the
+There's also a **Linux loopback mode** that runs the translated code inside the real Linux player, so the
 translator can be validated on a PC before anything touches a phone. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Status
@@ -31,8 +31,9 @@ translator can be validated on a PC before anything touches a phone. See [docs/A
 | S1b Runtime naming: `reference` + `match-runtime` (all runtime functions named, 0 blockers) | done |
 | S2 iOS toolchain on Linux (stock Unity iOS player signed + running) | not started |
 | S3 Asset retargeting on our own test project | not started |
-| S4 Translator + differential tests + first methods in loopback | not started |
-| M1 Full game in Linux loopback, 100% translated | — |
+| S4a Translator core: all 253k generated functions translate + compile; differential tests pass | done |
+| S4b Differential tests also on arm64 (qemu); Linux loopback: testproj fully translated, output identical to native | done |
+| M1 Megabonk in Linux loopback, 100% translated | in progress |
 | M2 Boots to menu on iPhone | — |
 | M3 Playable with touch controls | — |
 
@@ -60,7 +61,11 @@ mnemonics, external call targets).
 ```sh
 dotnet run -c Release --project src/Bonk.Cli -- reference       # needs Unity <game version> + Linux Build Support (IL2CPP)
 dotnet run -c Release --project src/Bonk.Cli -- match-runtime   # names runtime functions, splits translate/bridge
-dotnet test -c Release                                           # parser tests (fixtures built with the host clang)
+dotnet run -c Release --project src/Bonk.Cli -- translate --compile   # x86-64 → C++ into work/translated (~5 min compile)
+dotnet run -c Release --project src/Bonk.Cli -- loopback              # work/loopback/libbonk_loopback.so (LD_PRELOAD)
+tools/run-loopback.sh ~/.local/share/Steam/steamapps/common/Megabonk  # backs up saves, runs the player translated
+dotnet run -c Release --project src/Bonk.Cli -- registration          # IL2CPP code registration: every native entry point translated?
+dotnet test -c Release        # parser tests + differential translator tests (needs the host clang++)
 ```
 
 ## Repository layout
@@ -70,7 +75,8 @@ src/Bonk.Cli          command-line front end (bonkport)
 src/Bonk.Elf          ELF64 loader, .eh_frame/.eh_frame_hdr, symbols, PLT/GOT
 src/Bonk.Il2Cpp       game install discovery, global-metadata.dat reader
 src/Bonk.Assets       Unity serialized files / bundles (retargeting comes later)
-src/Bonk.Translator   x86-64 survey now, the x86-64 → C++ translator later
+src/Bonk.Translator   code survey, runtime matcher, x86-64 → C++ translator (X86/)
+runtime/xlat/         header included by translated code: guest CPU state and exact x86 semantics
 runtime/              C/C++/ObjC code compiled into the app (bridge, shims, touch overlay, loopback harness)
 testproj/             our own tiny Unity project: runtime reference builds + translator test oracle (no game content)
 tests/                xunit tests (C++ fixtures compiled with the host clang at test time)

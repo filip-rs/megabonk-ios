@@ -82,6 +82,84 @@ at one boundary:
 
 The build fails if translated code calls any runtime function that is still unnamed ("BLOCKERS").
 
+## Translator (`bonkport translate`)
+
+Input: every FDE in the `il2cpp` section plus the generated part of `.text` (253k functions, 12.4M
+instructions, 188 mnemonics in 576 operand forms: integer, SSE/SSE2, `rep movsq`; no x87, AVX, `lock` or segment
+overrides). Output: one C++ function per guest function, `extern "C" void f_<addr>(BonkCpu*)`, sharded 500 per file.
+
+**Model.**
+- Registers are C++ locals. `BonkCpu` (guest register file) is only touched at boundaries. On entry the function
+  loads the live-in caller-saved registers and `rsp`. Before a call it stores the argument registers written since
+  entry or the last call, plus `rsp`. After a call it loads the live result registers.
+- Callee-saved registers start at 0: every caller keeps its own copy in its locals, so a callee only ever saves and
+  restores them.
+- The guest stack is real memory. Calls write the guest return address, so guest backtraces still work.
+- Memory accesses are `memcpy`-based loads/stores of host addresses (identity model). RIP-relative operands become
+  `BONK_IMG(va)`, defined by the build (loopback: load bias + va; iOS: data-image base + va).
+- **Flags.** A flag consumer reached by a single fusible producer (sub/cmp, add, logic/test, inc/dec, neg,
+  ucomiss/sd) is computed from that producer's saved operands, so `cmp; jl` becomes `(i64)a < (i64)b`. Otherwise
+  the producer materializes only the flags that liveness says a later consumer reads. Variable-count shifts are
+  "may-defs" (count 0 leaves flags unchanged).
+- **Control flow.** Blocks become labels and `goto`. Clang PIC jump tables are found by a short symbolic
+  simulation and turn into a `switch` on the computed target address. Any other indirect jump is a tail call
+  through `bonk_jump`. Direct tail calls use `[[clang::musttail]]`. Indirect calls go through `bonk_call`.
+- **Exceptions.** A call with an LSDA landing pad is wrapped in `try`, with one `catch` per action in LSDA order
+  (`Il2CppExceptionWrapper&`, `...`, cleanup). The handler sets `rax` to a token from `bonk_eh_landing()`, sets
+  `rdx` to the selector, and jumps to the guest landing pad. Bridged `__cxa_begin_catch`/`__cxa_end_catch`/
+  `_Unwind_Resume` work on that token.
+- **Exact semantics** live in `runtime/xlat/bonk_xlat.h`: x86 min/max operand order, cvtt "integer indefinite",
+  #DE traps for div/idiv, packed shifts with large counts, and so on. Build flags `-fwrapv -ffp-contract=off
+  -fno-math-errno` keep C++ from changing results (for example by fusing a*b+c into an FMA).
+- **NaN bit patterns.** C++ does not pin down NaN payloads: the compiler may commute `a+b`, and arm64's default
+  NaN is positive where x86's is negative. Float arithmetic results go through `bonk_fix*`. With
+  `-DBONK_EXACT_NAN` (`translate --exact-nan`) these reproduce x86 NaNs exactly. Otherwise they are a free bit cast,
+  and only code that inspects NaN bit patterns could notice.
+
+**Verification.** `tests/Bonk.Tests/X86DiffTests` generates random snippets from Iced's opcode tables (only the
+mnemonics the game uses, random special float/int values, forward branches, division/rep-movsq sequences). Each
+snippet is assembled inside a wrapper that loads and stores a `BonkCpu`, translated in test mode, and compiled into
+a generated C++ runner. The runner maps the code at a fixed address and runs each case natively and translated
+(faults are caught with `sigsetjmp`). It compares all registers, the flags the generator knows are defined (tracked
+per path), and memory, bit for bit (the tests build with `BONK_EXACT_NAN`). The same translated C++ is also built as
+a freestanding arm64 Linux binary and run under `qemu-aarch64` against the recorded native results, which checks the
+arm64 semantics the iPhone will see. Planting a single flag bug makes about 9% of the cases fail.
+
+## IL2CPP code registration (`bonkport registration`)
+
+`s_Il2CppCodegenRegistration` (generated) passes `&g_CodeRegistration`, `&g_MetadataRegistration` and the codegen
+options to `il2cpp_codegen_register`. The runtime map names that function, so its caller is found and the constant
+arguments are decoded. `CodeRegistration` reads the tables (Unity 2023.2 layout) with relocations applied: per-module
+method pointers (indexed by method token), invokers, generic method pointers, generic adjustor thunks (their length
+comes from the largest `adjustorThunkIndex` in the generic method table), reverse P/Invoke wrappers,
+unresolved-call stubs and interop functions. These are every function the native runtime calls directly, so on iOS
+each one needs a native-ABI wrapper whose signature comes from the metadata. For Megabonk that is 247,077 functions,
+all of them in the translate set.
+
+## Linux loopback (`bonkport loopback`)
+
+`libbonk_loopback.so` (LD_PRELOAD) runs the translation inside the real Linux player, so the translator can be
+validated on a PC.
+
+- It interposes `dlopen`. When the player loads GameAssembly.so, it patches the entry of every translated function
+  (5 bytes or longer) with `jmp rel32` to a stub near the image: `movabs r11, f_<addr>; movabs r10, bonk_entry; jmp r10`.
+- **Native → translated (`bonk_entry`).** Saves the argument registers. Puts a guest frame below the thread's current
+  guest top and copies 16 stack-argument qwords. Runs the translation, then returns rax/rdx/xmm0/xmm1.
+- **Translated → native (`bonk_bridge` → `bonk_native_call`).** Lowers the thread's guest top (so callbacks nest
+  below), copies 16 stack-argument qwords from the guest stack onto the native stack, loads the argument registers,
+  and calls the original code. Runtime functions and imports are bridged this way. The C++ exception ABI
+  (`__cxa_begin_catch` and friends) goes to `runtime/bridge/bonk_eh.cpp` instead.
+- **Indirect calls/jumps (`bonk_call`/`bonk_jump`).** Look up the original address in the generated table, and
+  otherwise run it natively (checked to be executable code).
+- **Guest stacks.** Per thread, 8 MB. Each thread starts on plain memory and switches to `il2cpp_gc_alloc_fixed`
+  memory (scanned by the GC) at its first outermost entry once the GC is running.
+- Both boundary functions have normal frames with CFI, so C++ exceptions cross them in either direction.
+- Environment: `BONK_LB_DISABLE`, `BONK_LB_ONLY`/`BONK_LB_SKIP` (address files), `BONK_LB_RANGE` (bisect by table
+  index), `BONK_LB_STACK` (MB), `BONK_LB_VERBOSE`.
+
+Result on `testproj` (86,752 functions, 80,887 patched): all 35 feature tests (exceptions, async, threads,
+reflection, regex, JSON, GC, interop, Unity objects, coroutines, ...) print output identical to the native player.
+
 ## Asset retargeting
 
 - Patch the target platform in every serialized file and Addressables bundle.
