@@ -2,7 +2,8 @@
 # Guard against committing anything derived from a game install.
 # Rejects staged files that look like Unity/IL2CPP/game binaries or are suspiciously large.
 # Bypass only if you are 100% sure: git commit --no-verify
-set -euo pipefail
+# No pipefail: `git cat-file | head -c N` legitimately SIGPIPEs git on large files.
+set -eu
 
 max_bytes=$((512 * 1024))
 fail=0

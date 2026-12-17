@@ -149,6 +149,27 @@ public static class CodeSurvey
         return res;
     }
 
+    /// <summary>Direct call / tail-jump targets outside <paramref name="section"/>, with how often each is used.</summary>
+    public static Dictionary<ulong, long> CollectExternalCallTargets(ElfFile elf, ElfSection section, IReadOnlyList<FunctionFde> fdes)
+    {
+        var counts = new Dictionary<ulong, long>();
+        foreach (var f in fdes)
+        {
+            if (!section.Contains(f.Start) || !elf.TryVaToOffset(f.Start, out long off)) continue;
+            var decoder = Decoder.Create(64, new ByteArrayCodeReader(elf.Data, (int)off, (int)f.Size), f.Start, DecoderOptions.None);
+            while (decoder.IP < f.End)
+            {
+                decoder.Decode(out var ins);
+                bool isCall = ins.FlowControl == FlowControl.Call;
+                bool isTail = ins.FlowControl == FlowControl.UnconditionalBranch && ins.Op0Kind == OpKind.NearBranch64 &&
+                              (ins.NearBranchTarget < f.Start || ins.NearBranchTarget >= f.End);
+                if ((isCall || isTail) && !section.Contains(ins.NearBranchTarget))
+                    counts[ins.NearBranchTarget] = counts.GetValueOrDefault(ins.NearBranchTarget) + 1;
+            }
+        }
+        return counts;
+    }
+
     private static bool HasMemoryOperand(in Instruction ins)
     {
         for (int i = 0; i < ins.OpCount; i++)

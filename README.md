@@ -28,6 +28,7 @@ translator can be validated on a PC before anything touches a phone. See [docs/A
 | Milestone | State |
 |---|---|
 | S1 `bonkport inspect`: validate install, survey code/metadata/assets | done |
+| S1b Runtime naming: `reference` + `match-runtime` (all runtime functions named, 0 blockers) | done |
 | S2 iOS toolchain on Linux (stock Unity iOS player signed + running) | not started |
 | S3 Asset retargeting on our own test project | not started |
 | S4 Translator + differential tests + first methods in loopback | not started |
@@ -39,8 +40,9 @@ translator can be validated on a PC before anything touches a phone. See [docs/A
 
 - Linux (macOS should work too) with **.NET 10 SDK**, **clang + lld** (LLVM), cmake, ninja
 - Megabonk installed through Steam (**Linux build**)
-- Later milestones: Unity Hub + **Unity 2023.2.22f1 with iOS Build Support**, an iOS SDK (copied once from a Mac
-  or extracted from Xcode.xip), and your signing `.p12` + `.mobileprovision`
+- Unity Hub + **Unity 2023.2.22f1** with the **iOS Build Support** and **Linux Build Support (IL2CPP)** modules
+- Later milestones: an iOS SDK (copied once from a Mac or extracted from Xcode.xip), and your signing `.p12` +
+  `.mobileprovision`
 
 Arch Linux: `sudo pacman -S dotnet-sdk lld`
 
@@ -55,6 +57,12 @@ dotnet run -c Release --project src/Bonk.Cli -- inspect --game /path/to/Megabonk
 `inspect` prints a summary and writes `work/inspect/report.json` plus lists (imports, icalls, P/Invokes,
 mnemonics, external call targets).
 
+```sh
+dotnet run -c Release --project src/Bonk.Cli -- reference       # needs Unity <game version> + Linux Build Support (IL2CPP)
+dotnet run -c Release --project src/Bonk.Cli -- match-runtime   # names runtime functions, splits translate/bridge
+dotnet test -c Release                                           # parser tests (fixtures built with the host clang)
+```
+
 ## Repository layout
 
 ```
@@ -64,7 +72,8 @@ src/Bonk.Il2Cpp       game install discovery, global-metadata.dat reader
 src/Bonk.Assets       Unity serialized files / bundles (retargeting comes later)
 src/Bonk.Translator   x86-64 survey now, the x86-64 → C++ translator later
 runtime/              C/C++/ObjC code compiled into the app (bridge, shims, touch overlay, loopback harness)
-testproj/             our own tiny Unity project for pipeline tests (no game content)
+testproj/             our own tiny Unity project: runtime reference builds + translator test oracle (no game content)
+tests/                xunit tests (C++ fixtures compiled with the host clang at test time)
 tools/git-hooks/      pre-commit guard against committing game-derived files
 ```
 

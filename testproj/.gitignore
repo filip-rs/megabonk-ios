@@ -1,0 +1,15 @@
+# Unity-generated (never commit)
+/Library/
+/Temp/
+/Logs/
+/UserSettings/
+/Build/
+/obj/
+/MemoryCaptures/
+/Assets/Generated/
+/Assets/Generated.meta
+*.csproj
+*.sln
+*.slnx
+.vsconfig
+/work/

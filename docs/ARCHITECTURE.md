@@ -50,23 +50,37 @@ install ──► inspect/validate
 8. **Nothing game-specific in the repo.** Every address, table and name the pipeline needs is discovered from
    the install at build time. Hooks (touch input, platform shims) target Unity-level APIs where possible.
 
-## Naming runtime functions
+## Naming runtime functions (`bonkport reference` + `match-runtime`)
 
-Managed code mostly calls small libil2cpp **codegen helpers** (e.g. `il2cpp_codegen_initialize_runtime_metadata`,
-null-reference/class-init/write-barrier helpers). In a shipped player these have **no symbols**: Unity keeps
-them in a separate `GameAssembly.debug` that never ships. Only exported `il2cpp_*` API and some C++ library
-symbols remain.
+A shipped player keeps the generated code and the libil2cpp runtime in one `.so`. Unity stores their symbols in a
+separate `GameAssembly.debug` that never ships. Only exported `il2cpp_*` API and some C++ library symbols remain.
 
-libil2cpp runtime code does not depend on the game, so we build a reference ourselves. We compile
-`testproj` (our own content) as a Linux IL2CPP player with the **same Unity version and toolchain** (Unity's
-clang/LLD + Linux sysroot packages) and keep its `GameAssembly.debug`. Then we match runtime functions:
+libil2cpp does not depend on the game, so we build our own reference instead. `bonkport reference` builds `testproj`
+(our own content) as a Linux IL2CPP player with the game's Unity version and Unity's own toolchain (clang/LLD 9.0.1 +
+Buildroot sysroot packages), keeping its `GameAssembly.debug`. It then relinks the same objects with Unity's LLD,
+but with `--whole-archive` and without `--gc-sections`, so the reference also contains runtime functions
+`testproj` never calls (for example icall implementations).
 
-1. exact match on normalized bytes (call/jump targets and RIP-relative displacements masked);
-2. resolve ambiguous small wrappers through call-graph propagation (named callees and callers);
-3. report anything still unmatched. Calls from managed code to unmatched functions fail the build.
+`match-runtime` names the game's functions against both references:
 
-The matched names then select the corresponding functions in the iOS libil2cpp (mangled C++ names are the same
-on both targets under the Itanium ABI).
+1. **Exact:** position-independent fingerprints (branch targets and RIP-relative displacements masked, plus tokens
+   for referenced strings/GOT symbols) that are unique on both sides.
+2. **Context:** fingerprint plus the names of already-identified callees, which separates byte-identical thunks.
+3. **Propagation:** the k-th callee of a matched pair matches the k-th callee of its partner.
+4. **Alignment:** the linker keeps each object file's functions in order, so unmatched functions between two matched
+   neighbours are aligned (LCS) with the reference functions between the corresponding neighbours.
+5. **Equivalence:** byte-identical wrappers calling the same named functions may take any equivalent name. Leaf
+   functions are excluded.
+
+The reference's DWARF compile units tell generated code (`il2cppOutput/*.cpp`, template/inline instances) apart
+from runtime code (libil2cpp lumps, prebuilt libs). The linker places all generated objects first, so `.text` splits
+at one boundary:
+
+- **Below the boundary: generated code → translated** (together with the `il2cpp` section).
+- **Above it: runtime → bridged** to the same-named function in the native iOS libil2cpp (mangled C++ names are
+  identical under the Itanium ABI).
+
+The build fails if translated code calls any runtime function that is still unnamed ("BLOCKERS").
 
 ## Asset retargeting
 

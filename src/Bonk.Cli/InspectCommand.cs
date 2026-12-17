@@ -55,6 +55,42 @@ internal static partial class InspectCommand
         int fdeText = fdes.Count(f => textSec.Contains(f.Start));
         Kv("functions (FDE)", $"{fdes.Count} total, {fdeManaged} managed (il2cpp), {fdeText} runtime (.text), {fdes.Count(f => f.Lsda is not null)} with LSDA");
 
+        // ---- Exception tables (LSDA) of managed code ------------------------------------------------
+        if (il2cppSec is not null)
+        {
+            var relocIndex = new RelocationIndex(elf);
+            int lsdaOk = 0, lsdaFail = 0, sites = 0, pads = 0, cleanupOnly = 0;
+            var catchTypes = new SortedDictionary<string, long>(StringComparer.Ordinal);
+            foreach (var f in fdes.Where(f => f.Lsda is not null && il2cppSec.Contains(f.Start)))
+            {
+                try
+                {
+                    var lsda = Lsda.Parse(elf, relocIndex, f.Lsda!.Value, f.Start);
+                    lsdaOk++;
+                    foreach (var cs in lsda.CallSites)
+                    {
+                        sites++;
+                        if (cs.LandingPad != 0) pads++;
+                        if (cs.LandingPad != 0 && cs.IsCleanupOnly) cleanupOnly++;
+                        if (cs.LandingPad != 0 && (cs.Start < f.Start || cs.LandingPad >= f.End))
+                            throw new InvalidDataException($"call site outside function 0x{f.Start:x}");
+                        foreach (var a in cs.Actions)
+                        {
+                            var key = a.Filter > 0 ? a.TypeInfo ?? "?" : a.Filter < 0 ? "<exception-spec>" : "<cleanup>";
+                            catchTypes[key] = catchTypes.GetValueOrDefault(key) + 1;
+                        }
+                    }
+                }
+                catch (Exception e) when (e is InvalidDataException or ArgumentOutOfRangeException)
+                {
+                    if (lsdaFail++ < 3) problems.Add($"LSDA of 0x{f.Start:x}: {e.Message}");
+                }
+            }
+            Kv("managed LSDAs", $"{lsdaOk} parsed, {lsdaFail} failed; {sites:N0} call sites, {pads:N0} with landing pads ({cleanupOnly:N0} cleanup-only)");
+            Kv("catch types", string.Join(", ", catchTypes.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value:N0}")));
+            report["lsda"] = new { Parsed = lsdaOk, Failed = lsdaFail, CallSites = sites, LandingPads = pads, CleanupOnly = cleanupOnly, CatchTypes = catchTypes };
+        }
+
         var imports = elf.DynamicSymbols.Where(s => !s.IsDefined && s.Name.Length > 0).Select(s => s.Name).Distinct().OrderBy(s => s).ToList();
         report["binary"] = new
         {

@@ -6,4 +6,7 @@
     <Project Path="src/Bonk.Assets/Bonk.Assets.csproj" />
     <Project Path="src/Bonk.Translator/Bonk.Translator.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Bonk.Tests/Bonk.Tests.csproj" />
+  </Folder>
 </Solution>

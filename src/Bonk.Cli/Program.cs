@@ -20,6 +20,8 @@ namespace Bonk.Cli
                 return args[0] switch
                 {
                     "inspect" => await InspectCommand.RunAsync(opts),
+                    "reference" => await ReferenceCommand.RunAsync(opts),
+                    "match-runtime" => await MatchRuntimeCommand.RunAsync(opts),
                     _ => Unknown(args[0]),
                 };
             }
@@ -46,7 +48,11 @@ namespace Bonk.Cli
                 usage: bonkport <command> [options]
 
                 commands:
-                  inspect     Validate a game install and report everything the port pipeline depends on.
+                  inspect        Validate a game install and report everything the port pipeline depends on.
+                  reference      Build the runtime reference: testproj as a Linux IL2CPP player with the game's
+                                 Unity version, plus a relink that keeps every libil2cpp function.
+                  match-runtime  Name the game's stripped IL2CPP runtime functions against the reference and
+                                 split .text into generated code (translate) and runtime (bridge).
 
                 common options:
                   --game <dir>     Game install folder (default: auto-detect Steam 'Megabonk').
@@ -54,6 +60,14 @@ namespace Bonk.Cli
 
                 inspect options:
                   --survey-text    Also survey the runtime code in .text (slower).
+
+                reference options:
+                  --unity <path>   Unity editor executable (default: Unity Hub install of the game's version).
+                  --config <name>  IL2CPP compiler configuration: Release (default), Master, Debug.
+
+                match-runtime options:
+                  --ref <a,b>      Reference build folders, comma-separated
+                                   (default: <work>/testproj/linux-release,<work>/testproj/reference-full).
                 """);
         }
     }
@@ -63,6 +77,9 @@ namespace Bonk.Cli
         public string? Game { get; private set; }
         public string Work { get; private set; } = Path.GetFullPath("work");
         public HashSet<string> Flags { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal);
+
+        public string? Get(string name) => Values.TryGetValue(name, out var v) ? v : null;
 
         public static Options Parse(string[] args)
         {
@@ -75,8 +92,9 @@ namespace Bonk.Cli
                     case "--game": o.Game = Next(); break;
                     case "--work": o.Work = Path.GetFullPath(Next()); break;
                     default:
-                        if (args[i].StartsWith("--")) o.Flags.Add(args[i][2..]);
-                        else throw new ArgumentException($"unexpected argument '{args[i]}'");
+                        if (!args[i].StartsWith("--")) throw new ArgumentException($"unexpected argument '{args[i]}'");
+                        if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Values[args[i][2..]] = args[++i];
+                        else o.Flags.Add(args[i][2..]);
                         break;
                 }
             }
