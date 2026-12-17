@@ -1,0 +1,31 @@
+// bonkport reference compute shader: structured buffers, a RW texture, group shared memory and barriers.
+#pragma kernel Fill
+#pragma kernel Sum
+
+RWStructuredBuffer<float4> Result;
+StructuredBuffer<float> Input;
+RWTexture2D<float4> Tex;
+float Scale;
+uint Count;
+groupshared float shared[64];
+
+[numthreads(64, 1, 1)]
+void Fill(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= Count) return;
+    Result[id.x] = float4(id.x * Scale, Input[id.x], 0, 1);
+    Tex[id.xy] = Result[id.x];
+}
+
+[numthreads(64, 1, 1)]
+void Sum(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
+{
+    shared[gi] = Input[id.x];
+    GroupMemoryBarrierWithGroupSync();
+    if (gi == 0)
+    {
+        float s = 0;
+        for (uint k = 0; k < 64; k++) s += shared[k];
+        Result[id.x / 64] = float4(s, 0, 0, 0);
+    }
+}

@@ -2,4 +2,7 @@
   <PropertyGroup>
     <RootNamespace>Bonk.Assets</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AssetsTools.NET" Version="3.0.6" />
+  </ItemGroup>
 </Project>

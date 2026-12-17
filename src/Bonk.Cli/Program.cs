@@ -27,6 +27,7 @@ namespace Bonk.Cli
                     "registration" => await RegistrationCommand.RunAsync(opts),
                     "rehost" => await RehostCommand.RunAsync(opts),
                     "ios" => await IosCommand.RunAsync(opts),
+                    "assets-dump" => await AssetsDumpCommand.RunAsync(opts),
                     _ => Unknown(args[0]),
                 };
             }
@@ -101,6 +102,7 @@ namespace Bonk.Cli
         public string? Game { get; private set; }
         public string Work { get; private set; } = Path.GetFullPath("work");
         public HashSet<string> Flags { get; } = new(StringComparer.Ordinal);
+        public List<string> Positional { get; } = [];
         public Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal);
 
         public string? Get(string name) => Values.TryGetValue(name, out var v) ? v : null;
@@ -116,7 +118,7 @@ namespace Bonk.Cli
                     case "--game": o.Game = Next(); break;
                     case "--work": o.Work = Path.GetFullPath(Next()); break;
                     default:
-                        if (!args[i].StartsWith("--")) throw new ArgumentException($"unexpected argument '{args[i]}'");
+                        if (!args[i].StartsWith("--")) { o.Positional.Add(args[i]); break; }
                         if (i + 1 < args.Length && !args[i + 1].StartsWith("--")) o.Values[args[i][2..]] = args[++i];
                         else o.Flags.Add(args[i][2..]);
                         break;
