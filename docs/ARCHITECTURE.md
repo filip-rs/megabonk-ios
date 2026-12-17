@@ -237,6 +237,30 @@ the iOS build could not call. Results:
 
 `tools/run-rehost.sh --ios` runs a whole session this way, in a separate home folder.
 
+## iOS app (`bonkport ios`)
+
+The same pipeline as the re-host (`PortBuild.cs`) for `arm64-apple-ios15.0`, cross-compiled with the system clang and
+linked by ld64.lld against the iPhoneOS SDK. The SDK and clang's iOS runtime library come from the `ios-sdk` workflow
+on a GitHub macOS runner, which never sees game files. The pieces:
+
+- **IL2CPP runtime:** libil2cpp, Boehm GC, zlib and brotli for iOS, from the same sources and defines. libil2cpp
+  detects iOS from `TargetConditionals.h`, and baselib comes from iOS Build Support.
+- **Translated code:** the same shards, compiled for arm64.
+- **Glue:** typed only. There is no System V passthrough on arm64, so `bonk_port.cpp` compiles it out and a missing
+  bridge stops with a diagnostic. Reverse P/Invoke wrappers get typed entries from their metadata signatures.
+- **Unity player:** `libiPhone-lib-il2cpp.a` from the user's Unity install, plus the Trampoline sources as configured
+  by an iOS export of `testproj` (Unity exports Xcode projects on Linux). The registration functions are generated
+  from the library's symbols: 69 engine modules and 9,462 internal calls. Xcode builds the player as
+  UnityFramework.framework; here it is linked statically, and `runtime/ios/bonk_main.mm` creates the UnityFramework
+  object directly. It also copies stdout/stderr to `Documents/player.log`, readable in the Files app.
+- **Bundle:** the exported Info.plist with names filled in, `UILaunchScreen` instead of storyboards (which would need
+  `ibtool`), the data image, and a Data folder.
+
+Platform type spellings differ. The reference build's demangled names are x86-64 Linux ones, where `long` is both
+`int64_t` and `intptr_t`; on iOS `int64_t` is `long long`. Bridges therefore pass pointers whose spelling came from
+`long` as `bonk::AnyPtr`, which converts to the declared pointer type, and keep every other pointer exact for
+overload resolution.
+
 ## Asset retargeting
 
 - Patch the target platform in every serialized file and Addressables bundle.

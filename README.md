@@ -37,6 +37,7 @@ translator can be validated on a PC before anything touches a phone. See [docs/A
 | M1.5 Re-host: translation on a natively compiled libil2cpp + data image (iOS architecture on Linux); testproj identical to native | done, game run pending |
 | M1.6 Typed crossings (iOS boundary): strict mode, testproj identical; game reaches the title screen with every crossing typed | done |
 | S2a iOS SDK via GitHub Actions; arm64-apple-ios compile + link on Linux | done |
+| S2b `bonkport ios`: testproj translated + native libil2cpp + Unity iOS player → unsigned IPA, built on Linux | built, device test pending |
 | M2 Boots to menu on iPhone | — |
 | M3 Playable with touch controls | — |
 
@@ -71,6 +72,7 @@ tools/run-loopback.sh ~/.local/share/Steam/steamapps/common/Megabonk  # backs up
 dotnet run -c Release --project src/Bonk.Cli -- registration          # IL2CPP code registration: every native entry point translated?
 dotnet run -c Release --project src/Bonk.Cli -- rehost                # GameAssembly.so on a natively built libil2cpp (work/rehost/player)
 tools/run-rehost.sh [--ios]                                           # runs the re-hosted player (--ios: simulate iOS, own home folder)
+dotnet run -c Release --project src/Bonk.Cli -- ios --data <iOS Data> # unsigned IPA in work/ios (asset conversion still to come)
 dotnet test -c Release        # parser tests + differential translator tests (needs the host clang++)
 ```
 

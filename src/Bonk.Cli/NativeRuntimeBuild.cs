@@ -12,6 +12,15 @@ internal sealed record NativeTarget(string Name, string Triple, string BaselibPl
     public static NativeTarget LinuxX64 { get; } = new("linux-x64", "x86_64-linux-gnu", "Linux",
         "LinuxStandaloneSupport/Variations/linux64_player_nondevelopment_il2cpp/baselib.a",
         ["-D_GNU_SOURCE", "-DLINUX", "-D_FILE_OFFSET_BITS=64", "-fPIC", "-msse2", "-mcx16"], ["-D_GLIBCXX_USE_CXX11_ABI=0"]);
+
+    public const string IosMinVersion = "15.0";
+
+    /// <summary>iPhone (arm64), cross-compiled with the iPhoneOS SDK. libil2cpp detects iOS from TargetConditionals.h.</summary>
+    public static NativeTarget IosArm64(string sdk) => new("ios-arm64", "arm64-apple-ios" + IosMinVersion, "IOS",
+        "iOSSupport/Trampoline/Libraries/baselib.a",
+        ["-isysroot", sdk, "-fno-common"], []);
+
+    public bool IsApple => Triple.Contains("-apple-", StringComparison.Ordinal);
 }
 
 /// <summary>

@@ -86,6 +86,16 @@ struct SysVArgs
     }
 };
 
+/// A pointer argument whose exact pointee type is left to the callee's declaration. The reference build's spellings
+/// are x86-64 Linux ones, where int64_t and intptr_t are both long; on iOS int64_t is long long, so a pointer to one
+/// does not convert to a pointer to the other. Overload resolution still sees the other parameters' exact types.
+struct AnyPtr
+{
+    u64 v;
+    template <class T>
+    operator T*() const { return (T*)(uintptr_t)v; }
+};
+
 /// Writes arguments for a translated callee (native → translated).
 struct SysVPut
 {
@@ -185,6 +195,15 @@ R Enter(A... args)
     F(guest.cpu);
     return GetReturn<R>(guest.cpu);
 }
+
+/// A native-callable entry with an arbitrary scalar signature (reverse P/Invoke wrappers): EntryOf<f_x, int(void*)>::Call.
+template <BonkFn F, class Sig>
+struct EntryOf;
+template <BonkFn F, class R, class... A>
+struct EntryOf<F, R(A...)>
+{
+    static R Call(A... args) { return Enter<F, R, A...>(args...); }
+};
 
 // The fixed-signature entry points the IL2CPP runtime calls through generated tables.
 template <BonkFn F>

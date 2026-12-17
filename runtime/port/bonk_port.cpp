@@ -1,24 +1,25 @@
-// bonk_rehost.cpp: runs translated code on a natively compiled IL2CPP runtime. This is the iOS architecture,
-// exercised on x86-64 Linux, where the player and the native ABI are the same as the original's.
+// bonk_port.cpp: runs translated code on a natively compiled IL2CPP runtime. Shared by the iOS build and the Linux
+// re-host (the same architecture exercised on x86-64, where the player and native ABI match the original's).
 //
-// The output replaces GameAssembly.so:
+// The program contains:
 //   - libil2cpp, Boehm GC, zlib and brotli compiled from the Unity installation's sources (native code);
 //   - the translated generated code (f_<va> functions), which keeps the x86-64 guest state in a BonkCpu;
 //   - the data image (bonk-image.bin, made from the game's GameAssembly.so at build time): the original data
 //     sections at their original offsets, relocated to wherever they are mapped. Code pointers in it stay guest
 //     addresses; translated code calls them through Dispatch. The few slots the native runtime calls (invokers,
-//     module initializers, marshaling functions, reverse P/Invoke wrappers) are replaced with native entry stubs.
+//     module initializers, marshaling functions, reverse P/Invoke wrappers) are replaced with native entries.
 // The runtime calls g_CodegenRegistration during il2cpp_init; it loads the image and registers its code and
 // metadata tables with the native runtime.
 //
-// Crossings are typed where the signature is known (bridge/bonk_abi.h: runtime functions, imports, the fixed-signature
-// entries). Calls to native code without a known signature use the System V passthrough, which only works on x86-64;
-// BONK_STRICT=1 turns those into errors, to find what the iOS build would not be able to call.
+// Crossings are typed (bridge/bonk_abi.h: runtime functions, imports, internal calls, the fixed-signature entries).
+// On x86-64 a call to native code without a known signature can fall back to a System V passthrough; BONK_STRICT=1
+// turns that into an error, which is what happens on every other architecture.
 //
-// Environment: BONK_IMAGE=<path> (default: bonk-image.bin next to this library), BONK_LB_STACK=<MB>,
+// Environment: BONK_IMAGE=<path> (default: bonk-image.bin next to the executable/library), BONK_LB_STACK=<MB>,
 // BONK_LB_VERBOSE=1, BONK_LB_CENSUS=<file> (see bridge/bonk_census.h), BONK_STRICT=1.
 #include "xlat/bonk_xlat.h"
 #include <dlfcn.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <algorithm>
@@ -58,13 +59,32 @@ extern "C" const BonkWrapper bonk_wrappers[];
 extern "C" const u64 bonk_wrapper_count;
 extern "C" const u64 bonk_registration[3]; // image offsets of g_CodeRegistration, g_MetadataRegistration, codegen options
 
+#if defined(__x86_64__)
+#define BONK_SYSV_PASSTHROUGH 1
 extern "C" void bonk_native_call(BonkCpu* cpu, u64 target);
+#else
+#define BONK_SYSV_PASSTHROUGH 0
+#endif
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE 0
+#endif
 typedef void (*BonkThunk)(BonkCpu* cpu, u64 fn); // typed bridge for calls through a native function pointer
 extern "C" void* il2cpp_gc_alloc_fixed(size_t size);
 extern "C" size_t il2cpp_gc_get_heap_size();
 
 namespace
 {
+long ThreadId()
+{
+#if defined(__APPLE__)
+    u64 id = 0;
+    pthread_threadid_np(nullptr, &id);
+    return (long)id;
+#else
+    return ThreadId();
+#endif
+}
+
 bool g_verbose = false;
 bool g_strict = false;
 u64 g_stackSize = 8ull << 20;
@@ -123,7 +143,7 @@ void EnsureScannedStack(Thread& t)
     void* old = (void*)t.guestLo;
     SetStack(t, stack, true);
     if (old) munmap(old, g_stackSize);
-    Log("thread %ld: guest stack %p is GC-scanned", (long)gettid(), stack);
+    Log("thread %ld: guest stack %p is GC-scanned", ThreadId(), stack);
 }
 
 Thread& CurrentThread()
@@ -135,7 +155,7 @@ Thread& CurrentThread()
     if (stack == MAP_FAILED) Fatal("cannot allocate a guest stack");
     SetStack(*t, stack, false);
     t_thread = t;
-    Log("thread %ld: guest stack %p (%llu MB)", (long)gettid(), stack, (unsigned long long)(g_stackSize >> 20));
+    Log("thread %ld: guest stack %p (%llu MB)", ThreadId(), stack, (unsigned long long)(g_stackSize >> 20));
     return *t;
 }
 
@@ -154,12 +174,14 @@ const BonkFnEntry* FindWrapper(u64 native)
     return it != g_wrappers.end() && it->native == native ? Find(it->va) : nullptr;
 }
 
+#if BONK_SYSV_PASSTHROUGH
 struct SaveArea
 {
     u64 rdi, rsi, rdx, rcx, r8, r9, rax, r11;
     u32x4 xmm[8];
 };
 static_assert(sizeof(SaveArea) == 192, "matches bonk_lb_asm.S");
+#endif
 } // namespace
 
 #include "bridge/bonk_census.h"
@@ -301,6 +323,7 @@ extern "C" void bonk_guest_leave(u64 saved)
 // ---------------------------------------------------------------------------------------------------------------
 // Translated → native
 // ---------------------------------------------------------------------------------------------------------------
+#if BONK_SYSV_PASSTHROUGH
 /// System V passthrough to native code of unknown signature (x86-64 only).
 static void Bridge(BonkCpu* cpu, u64 target)
 {
@@ -308,10 +331,11 @@ static void Bridge(BonkCpu* cpu, u64 target)
     struct Restore { u64 saved; ~Restore() { bonk_native_leave(saved); } } restore{saved};
     bonk_native_call(cpu, target);
 }
+#endif
 
 static void Untyped(BonkCpu* cpu, u64 target, const char* what, void* caller = nullptr)
 {
-    if (g_strict)
+    if (g_strict || !BONK_SYSV_PASSTHROUGH)
     {
         Dl_info di{}, ci{};
         dladdr((void*)target, &di);
@@ -321,7 +345,9 @@ static void Untyped(BonkCpu* cpu, u64 target, const char* what, void* caller = n
               ci.dli_fname ? ci.dli_fname : "?", (unsigned long long)((u64)caller - (u64)ci.dli_fbase), ci.dli_sname ? ci.dli_sname : "",
               (void*)cpu->gpr[4]);
     }
+#if BONK_SYSV_PASSTHROUGH
     Bridge(cpu, target);
+#endif
 }
 
 extern "C" void bonk_bridge(BonkCpu* cpu, u64 target)
@@ -441,6 +467,7 @@ extern "C" void bonk_bad_jump(BonkCpu* cpu, u64 from, u64 target)
 // ---------------------------------------------------------------------------------------------------------------
 // Native → translated (entry stubs: r11 = translated function, then bonk_entry in bonk_lb_asm.S)
 // ---------------------------------------------------------------------------------------------------------------
+#if BONK_SYSV_PASSTHROUGH
 /// System V entry of unknown signature (x86-64 only): reverse P/Invoke wrappers until they get typed entries.
 extern "C" void bonk_entry_c(SaveArea* s, const u64* nativeStackArgs)
 {
@@ -467,7 +494,9 @@ extern "C" void bonk_entry_c(SaveArea* s, const u64* nativeStackArgs)
     s->xmm[1] = cpu->xmm[1];
 }
 
-__attribute__((constructor)) static void BonkRehostInit()
+#endif
+
+__attribute__((constructor)) static void BonkPortInit()
 {
     g_verbose = std::getenv("BONK_LB_VERBOSE") != nullptr;
     g_strict = std::getenv("BONK_STRICT") != nullptr;

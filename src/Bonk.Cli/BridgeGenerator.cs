@@ -139,6 +139,14 @@ internal static partial class BridgeGenerator
         return new CxxSignature(name.Contains("::", StringComparison.Ordinal) ? name : "::" + name, ps.Select(NormalizeType).ToList(), kind);
     }
 
+    /// <summary>
+    /// Pointers whose spelling came from a 64-bit "long" (now int64_t/uint64_t): on iOS the declaration may use intptr_t,
+    /// size_t or il2cpp_array_size_t (long) instead of int64_t (long long). Other pointers keep their exact type, which
+    /// overload resolution needs.
+    /// </summary>
+    private static bool IsPointer(string type) =>
+        (type.EndsWith('*') || type.Contains("(*)", StringComparison.Ordinal)) && type.Contains("int64_t", StringComparison.Ordinal);
+
     /// <summary>The reference build's spellings are x86-64 Linux ones; use the fixed-width names libil2cpp declares.</summary>
     private static string NormalizeType(string t)
     {
@@ -153,7 +161,10 @@ internal static partial class BridgeGenerator
         var sb = new StringBuilder();
         sb.Append("    bonk::NativeScope scope(cpu);\n    bonk::SysVArgs a(cpu);\n");
         if (s.Kind != CxxKind.Function) sb.Append($"    auto* self = a.Get<{s.Name}*>();\n"); // Itanium ABI: this first
-        for (int i = 0; i < s.Params.Count; i++) sb.Append($"    decltype(auto) p{i} = a.Get<{s.Params[i]}>();\n");
+        for (int i = 0; i < s.Params.Count; i++)
+            sb.Append(IsPointer(s.Params[i])
+                ? $"    bonk::AnyPtr p{i}{{a.Gpr()}}; // {s.Params[i]}\n"
+                : $"    decltype(auto) p{i} = a.Get<{s.Params[i]}>();\n");
         // P/Invoke resolution: a library the platform does not have resolves to a stub instead (bonk_pinvoke.cpp).
         if (s.Name == "::il2cpp_codegen_resolve" && s.Params.Count == 1)
             sb.Append("    if (u64 stub = bonk_pinvoke_stub(p0.moduleName.Str(), p0.moduleName.Length(), p0.entryPoint.Str(), p0.entryPoint.Length()))\n" +

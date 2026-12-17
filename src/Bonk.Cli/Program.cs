@@ -26,6 +26,7 @@ namespace Bonk.Cli
                     "loopback" => await LoopbackCommand.RunAsync(opts),
                     "registration" => await RegistrationCommand.RunAsync(opts),
                     "rehost" => await RehostCommand.RunAsync(opts),
+                    "ios" => await IosCommand.RunAsync(opts),
                     _ => Unknown(args[0]),
                 };
             }
@@ -65,6 +66,10 @@ namespace Bonk.Cli
                                  IL2CPP runtime plus a data image (the iOS architecture, run on Linux) in a
                                  player folder (work/rehost/player). Options: --unity <path>, --jobs <n>,
                                  --ref <reference-full GameAssembly.so> (names shared runtime globals).
+                  ios            Build the unsigned iOS app (work/ios/<Name>.ipa): translated code for arm64,
+                                 the IL2CPP runtime and Unity's iOS player from your Unity install, cross-
+                                 compiled on Linux. Options: --data <iOS Data folder>, --sdk <iPhoneOS.sdk>,
+                                 --ios-ref <iOS export of testproj>, --name, --bundle-id, --orientation.
 
                 common options:
                   --game <dir>     Game install folder (default: auto-detect Steam 'Megabonk').
