@@ -1,0 +1,52 @@
+# ---------------------------------------------------------------------------
+# bonkport: this repository must NEVER contain game code or game assets.
+# Everything derived from a game install is written under work/ (or a path
+# passed with --work) and must stay out of version control.
+# ---------------------------------------------------------------------------
+
+# Tool output / game-derived data
+/work/
+/out/
+*.ipa
+*.app/
+
+# Unity / IL2CPP / game binary formats (never ours)
+*.assets
+*.assets.resS
+*.resS
+*.resource
+*.bundle
+global-metadata.dat
+GameAssembly.*
+UnityPlayer.*
+level[0-9]*
+globalgamemanagers*
+*_Data/
+
+# Native build products
+*.so
+*.dylib
+*.a
+*.o
+*.obj
+*.dll
+*.exe
+*.pdb
+
+# Signing material
+*.p12
+*.mobileprovision
+*.cer
+*.pem
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+.idea/
+TestResults/
+
+# Fetched third-party sources (see third_party/README.md)
+/third_party/*/
+!/third_party/README.md

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Guard against committing anything derived from a game install.
+# Rejects staged files that look like Unity/IL2CPP/game binaries or are suspiciously large.
+# Bypass only if you are 100% sure: git commit --no-verify
+set -euo pipefail
+
+max_bytes=$((512 * 1024))
+fail=0
+
+while IFS= read -r -d '' f; do
+  [ -f "$f" ] || continue
+
+  size=$(git cat-file -s ":$f")
+  if [ "$size" -gt "$max_bytes" ]; then
+    echo "pre-commit: '$f' is $size bytes (> $max_bytes). Large files are not allowed." >&2
+    fail=1
+  fi
+
+  # Magic-number checks on the staged blob (first 16 bytes).
+  magic=$(git cat-file -p ":$f" | head -c 16 | od -An -tx1 | tr -d ' \n')
+  case "$magic" in
+    7f454c46*)                    why="ELF binary" ;;
+    4d5a*)                        why="PE/DOS binary" ;;
+    cffaedfe*|cefaedfe*|cafebabe*) why="Mach-O binary" ;;
+    556e697479465300*)            why="UnityFS asset bundle" ;;
+    556e6974795765620*|556e697479526177*) why="Unity web/raw bundle" ;;
+    af1bb1fa*)                    why="IL2CPP global-metadata" ;;
+    46534235*)                    why="FMOD FSB5 audio" ;;
+    *)                            why="" ;;
+  esac
+  if [ -n "$why" ]; then
+    echo "pre-commit: '$f' looks like a $why. Game-derived/binary files must not be committed." >&2
+    fail=1
+    continue
+  fi
+
+  # Unity serialized file: big-endian format version 9..64 at offset 8 (bytes 00 00 00 xx) plus a Unity
+  # version string near the start. Text files mentioning a Unity version don't have the binary field.
+  fmt_hi=${magic:16:6}
+  fmt_lo_hex=${magic:22:2}
+  fmt_lo=$((16#${fmt_lo_hex:-0}))
+  if [ "$fmt_hi" = "000000" ] && [ "$fmt_lo" -ge 9 ] && [ "$fmt_lo" -le 64 ] && \
+     git cat-file -p ":$f" | head -c 96 | grep -aqE '20[0-9]{2}\.[0-9]+\.[0-9]+[abfp][0-9]+'; then
+    echo "pre-commit: '$f' looks like a Unity serialized file. Not allowed." >&2
+    fail=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: commit rejected (see above). This repo must contain no game code or assets." >&2
+  exit 1
+fi

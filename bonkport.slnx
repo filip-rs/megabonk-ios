@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Bonk.Cli/Bonk.Cli.csproj" />
+    <Project Path="src/Bonk.Elf/Bonk.Elf.csproj" />
+    <Project Path="src/Bonk.Il2Cpp/Bonk.Il2Cpp.csproj" />
+    <Project Path="src/Bonk.Assets/Bonk.Assets.csproj" />
+    <Project Path="src/Bonk.Translator/Bonk.Translator.csproj" />
+  </Folder>
+</Solution>

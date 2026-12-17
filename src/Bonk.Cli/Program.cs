@@ -1,0 +1,94 @@
+using Bonk.Cli;
+
+return await Cli.RunAsync(args);
+
+namespace Bonk.Cli
+{
+    internal static class Cli
+    {
+        public static async Task<int> RunAsync(string[] args)
+        {
+            if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+            {
+                PrintUsage();
+                return args.Length == 0 ? 1 : 0;
+            }
+
+            var opts = Options.Parse(args.Skip(1).ToArray());
+            try
+            {
+                return args[0] switch
+                {
+                    "inspect" => await InspectCommand.RunAsync(opts),
+                    _ => Unknown(args[0]),
+                };
+            }
+            catch (Exception e) when (e is InvalidDataException or NotSupportedException or DirectoryNotFoundException or FileNotFoundException or ArgumentException)
+            {
+                Console.Error.WriteLine($"error: {e.Message}");
+                return 2;
+            }
+        }
+
+        private static int Unknown(string cmd)
+        {
+            Console.Error.WriteLine($"unknown command '{cmd}'");
+            PrintUsage();
+            return 1;
+        }
+
+        private static void PrintUsage()
+        {
+            Console.WriteLine("""
+                bonkport — builds an iOS app from YOUR OWN installed copy of a Unity IL2CPP game.
+                This tool contains no game code or assets; everything is derived from your install at build time.
+
+                usage: bonkport <command> [options]
+
+                commands:
+                  inspect     Validate a game install and report everything the port pipeline depends on.
+
+                common options:
+                  --game <dir>     Game install folder (default: auto-detect Steam 'Megabonk').
+                  --work <dir>     Output/work folder (default: ./work). Never commit its contents.
+
+                inspect options:
+                  --survey-text    Also survey the runtime code in .text (slower).
+                """);
+        }
+    }
+
+    internal sealed class Options
+    {
+        public string? Game { get; private set; }
+        public string Work { get; private set; } = Path.GetFullPath("work");
+        public HashSet<string> Flags { get; } = new(StringComparer.Ordinal);
+
+        public static Options Parse(string[] args)
+        {
+            var o = new Options();
+            for (int i = 0; i < args.Length; i++)
+            {
+                string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{args[i]} needs a value");
+                switch (args[i])
+                {
+                    case "--game": o.Game = Next(); break;
+                    case "--work": o.Work = Path.GetFullPath(Next()); break;
+                    default:
+                        if (args[i].StartsWith("--")) o.Flags.Add(args[i][2..]);
+                        else throw new ArgumentException($"unexpected argument '{args[i]}'");
+                        break;
+                }
+            }
+            return o;
+        }
+
+        public string ResolveGame()
+        {
+            if (Game is not null) return Game;
+            var found = Bonk.Il2Cpp.GameInstall.FindSteamInstalls("Megabonk").ToList();
+            if (found.Count == 0) throw new ArgumentException("could not auto-detect the game; pass --game <install dir>");
+            return found[0];
+        }
+    }
+}

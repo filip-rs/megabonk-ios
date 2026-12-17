@@ -1,0 +1,71 @@
+# bonkport
+
+Builds a sideloadable iOS app (`.ipa`) from **your own installed copy** of Megabonk (Steam, Linux build).
+
+> **This repository contains no game code and no game assets.** `bonkport` reads the files of a game
+> install you own, at build time, on your machine, and writes everything derived from them into `work/`
+> (git-ignored). The resulting `.ipa` contains the game, so it is for your personal use only. Do not share it.
+> A pre-commit hook (`tools/git-hooks/`) rejects binaries and Unity/IL2CPP files to keep it that way.
+
+## How it works (short version)
+
+Megabonk is a Unity 2023.2 **IL2CPP** game: its C# code only ships as x86-64 machine code (`GameAssembly.so`).
+iPhones need ARM64, and the original IL is not shipped, so Unity's normal iOS build path can't be used. `bonkport`:
+
+1. **Translates** the managed-code section of `GameAssembly.so` from x86-64 to C++ (static recompilation),
+   which is then compiled for `arm64-apple-ios`. It runs on the native iOS IL2CPP runtime and Unity iOS engine
+   from *your* Unity installation.
+2. **Retargets the assets** for iOS: Metal shaders converted from the build's GLSL, desktop BC textures transcoded to ASTC,
+   and the platform fields patched.
+3. Adds **touch controls** (joystick, camera drag, action buttons) as a native overlay.
+4. **Packages and signs** the app with your certificate and provisioning profile.
+
+There's also a **Linux loopback mode** (planned) that runs the translated code inside the real Linux game, so the
+translator can be validated on a PC before anything touches a phone. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Status
+
+| Milestone | State |
+|---|---|
+| S1 `bonkport inspect`: validate install, survey code/metadata/assets | done |
+| S2 iOS toolchain on Linux (stock Unity iOS player signed + running) | not started |
+| S3 Asset retargeting on our own test project | not started |
+| S4 Translator + differential tests + first methods in loopback | not started |
+| M1 Full game in Linux loopback, 100% translated | — |
+| M2 Boots to menu on iPhone | — |
+| M3 Playable with touch controls | — |
+
+## Requirements
+
+- Linux (macOS should work too) with **.NET 10 SDK**, **clang + lld** (LLVM), cmake, ninja
+- Megabonk installed through Steam (**Linux build**)
+- Later milestones: Unity Hub + **Unity 2023.2.22f1 with iOS Build Support**, an iOS SDK (copied once from a Mac
+  or extracted from Xcode.xip), and your signing `.p12` + `.mobileprovision`
+
+Arch Linux: `sudo pacman -S dotnet-sdk lld`
+
+## Usage
+
+```sh
+dotnet build -c Release
+dotnet run -c Release --project src/Bonk.Cli -- inspect            # auto-detects the Steam install
+dotnet run -c Release --project src/Bonk.Cli -- inspect --game /path/to/Megabonk
+```
+
+`inspect` prints a summary and writes `work/inspect/report.json` plus lists (imports, icalls, P/Invokes,
+mnemonics, external call targets).
+
+## Repository layout
+
+```
+src/Bonk.Cli          command-line front end (bonkport)
+src/Bonk.Elf          ELF64 loader, .eh_frame/.eh_frame_hdr, symbols, PLT/GOT
+src/Bonk.Il2Cpp       game install discovery, global-metadata.dat reader
+src/Bonk.Assets       Unity serialized files / bundles (retargeting comes later)
+src/Bonk.Translator   x86-64 survey now, the x86-64 → C++ translator later
+runtime/              C/C++/ObjC code compiled into the app (bridge, shims, touch overlay, loopback harness)
+testproj/             our own tiny Unity project for pipeline tests (no game content)
+tools/git-hooks/      pre-commit guard against committing game-derived files
+```
+
+After cloning, enable the guard: `git config core.hooksPath tools/git-hooks`

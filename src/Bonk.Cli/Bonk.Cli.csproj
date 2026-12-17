@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Bonk.Cli</RootNamespace>
+    <AssemblyName>bonkport</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Bonk.Elf/Bonk.Elf.csproj" />
+    <ProjectReference Include="../Bonk.Il2Cpp/Bonk.Il2Cpp.csproj" />
+    <ProjectReference Include="../Bonk.Assets/Bonk.Assets.csproj" />
+    <ProjectReference Include="../Bonk.Translator/Bonk.Translator.csproj" />
+  </ItemGroup>
+</Project>

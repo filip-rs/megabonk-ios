@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Bonk.Il2Cpp</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Bonk.Elf/Bonk.Elf.csproj" />
+  </ItemGroup>
+</Project>
