@@ -1,0 +1,47 @@
+# Packages the iPhoneOS SDK and clang's iOS runtime library from the runner's Xcode, so the iOS build can be
+# cross-compiled and linked on Linux. This job never sees any game files: the game is translated, compiled and
+# packaged locally, and the resulting IPA is unsigned (sign it on the device or with your own tools).
+#
+# Run it from the Actions tab (or `gh workflow run ios-sdk.yml`), then fetch the result with
+#   gh run download --name ios-sdk --dir work/ios-sdk
+# and unpack it with `tar -C work/ios-sdk -xf work/ios-sdk/iPhoneOS*.sdk.tar.xz`.
+# The Xcode and SDK license terms apply to what you download.
+name: ios-sdk
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sdk:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: Package SDK and clang runtime
+        run: |
+          set -euo pipefail
+          sdk=$(realpath "$(xcrun --sdk iphoneos --show-sdk-path)")
+          ver=$(xcrun --sdk iphoneos --show-sdk-version)
+          clang=$(xcrun -f clang)
+          rt=$(find "$(dirname "$clang")/../lib/clang" -name libclang_rt.ios.a | head -n1)
+          mkdir -p out
+          cp "$rt" out/
+          {
+            xcodebuild -version
+            echo "sdk $ver $sdk"
+            "$clang" --version | head -n1
+          } > out/versions.txt
+          # Swift modules are not needed for a C/C++/Objective-C build and are most of the size.
+          tar -C "$(dirname "$sdk")" \
+              --exclude='*.swiftmodule' --exclude='*.swiftinterface' --exclude='*.swiftdoc' --exclude='usr/lib/swift' \
+              -cf - "$(basename "$sdk")" | xz -T0 -6 > "out/iPhoneOS$ver.sdk.tar.xz"
+          ls -la out
+          cat out/versions.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-sdk
+          path: out/
+          retention-days: 7
+          compression-level: 0

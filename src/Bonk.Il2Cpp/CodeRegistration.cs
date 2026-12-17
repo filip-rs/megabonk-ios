@@ -18,9 +18,11 @@ public sealed class CodeRegistration
     public required ulong MetadataRegistration { get; init; }
     public required ulong CodeGenOptions { get; init; }
     public required ulong[] ReversePInvokeWrappers { get; init; }
+    public required ulong ReversePInvokeWrappersAddress { get; init; }
     public required ulong[] GenericMethodPointers { get; init; }
     public required ulong[] GenericAdjustorThunks { get; init; }
     public required ulong[] InvokerPointers { get; init; }
+    public required ulong InvokerPointersAddress { get; init; }
     public required ulong[] UnresolvedVirtualCallPointers { get; init; }
     public required ulong[] UnresolvedInstanceCallPointers { get; init; }
     public required ulong[] UnresolvedStaticCallPointers { get; init; }
@@ -121,9 +123,11 @@ public sealed class CodeRegistration
             MetadataRegistration = metadata,
             CodeGenOptions = options,
             ReversePInvokeWrappers = ReadPointers(elf, relocs, P(8), U(0)),
+            ReversePInvokeWrappersAddress = P(8),
             GenericMethodPointers = ReadPointers(elf, relocs, P(24), U(16)),
             GenericAdjustorThunks = ReadPointers(elf, relocs, P(32), GenericAdjustorThunkCount(elf, relocs, metadata)),
             InvokerPointers = ReadPointers(elf, relocs, P(48), U(40)),
+            InvokerPointersAddress = P(48),
             UnresolvedVirtualCallPointers = ReadPointers(elf, relocs, P(64), unresolved),
             UnresolvedInstanceCallPointers = ReadPointers(elf, relocs, P(72), unresolved),
             UnresolvedStaticCallPointers = ReadPointers(elf, relocs, P(80), unresolved),
@@ -145,6 +149,32 @@ public sealed class CodeRegistration
         long max = -1;
         for (int i = 0; i < count && table != 0; i++) max = Math.Max(max, elf.ReadI32(table + (ulong)i * 16 + 12));
         return max + 1;
+    }
+
+    /// <summary>CodeGenModule.moduleInitializer offset.</summary>
+    public const int ModuleInitializerOffset = 104;
+
+    /// <summary>
+    /// Pointer slots the native runtime calls through with a fixed C signature, as (slot, target, kind): invokers,
+    /// module initializers, P/Invoke marshaling and CCW factories, reverse P/Invoke wrappers. Everything else in the
+    /// tables is only ever called by generated code (or passed to an invoker), so it can stay a guest address.
+    /// </summary>
+    public IEnumerable<(ulong Slot, ulong Target, string Kind)> NativeCallSlots(ElfFile elf, RelocationIndex relocs)
+    {
+        for (int i = 0; i < InvokerPointers.Length; i++)
+            if (InvokerPointers[i] != 0) yield return (InvokerPointersAddress + (ulong)i * 8, InvokerPointers[i], "invoker");
+        for (int i = 0; i < ReversePInvokeWrappers.Length; i++)
+            if (ReversePInvokeWrappers[i] != 0) yield return (ReversePInvokeWrappersAddress + (ulong)i * 8, ReversePInvokeWrappers[i], "reverse-pinvoke");
+        foreach (var m in Modules)
+            if (m.ModuleInitializer != 0) yield return (m.Address + ModuleInitializerOffset, m.ModuleInitializer, "module-init");
+        string[] interopKinds = ["delegate-pinvoke", "marshal-to-native", "marshal-from-native", "marshal-cleanup", "create-ccw"];
+        for (uint i = 0; i < InteropDataCount; i++)
+            for (int f = 1; f < 5; f++) // [0] delegatePInvokeWrapper is a method pointer for delegates: generated code calls it
+            {
+                ulong slot = InteropData + i * InteropDataSize + (ulong)(f * 8);
+                ulong p = ReadPointer(elf, relocs, slot);
+                if (p != 0) yield return (slot, p, interopKinds[f]);
+            }
     }
 
     /// <summary>Every code address the native runtime can call directly, with the kind of table it came from.</summary>

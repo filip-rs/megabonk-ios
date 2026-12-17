@@ -159,6 +159,60 @@ validated on a PC.
 
 Result on `testproj` (86,752 functions, 80,887 patched): all 35 feature tests (exceptions, async, threads,
 reflection, regex, JSON, GC, interop, Unity objects, coroutines, ...) print output identical to the native player.
+Megabonk runs and plays in loopback (M1).
+
+**Census (`BONK_LB_CENSUS=<file>`, `runtime/bridge/bonk_census.h`).** Records every crossing between native and
+translated code as (kind, callee, caller, count). On `testproj`:
+- native → translated: only invokers, called from `Runtime::InvokeWithThrow`, plus the codegen registration callback;
+- translated → native: runtime helpers (direct calls by mangled name) and Unity engine bindings (indirect calls to
+  resolved internal calls).
+
+## Re-host on Linux (`bonkport rehost`)
+
+This is the iOS architecture, run on the PC. It builds a replacement `GameAssembly.so` for the game's own Linux player
+in `work/rehost/player`. Executables are copied and data folders are linked, so the install is never modified. It has
+four parts:
+
+1. **Native runtime.** libil2cpp, Boehm GC, zlib and brotli are compiled from the Unity installation's sources
+   (`Editor/Data/il2cpp`), with the defines Unity's own player build uses (read from the Bee build graph of a
+   `testproj` IL2CPP build), and linked with Unity's prebuilt `baselib.a`. On iOS this becomes the same sources with
+   `--target=arm64-apple-ios`.
+2. **Translated code.** The same objects that loopback uses.
+3. **Data image (`bonk-image.bin`, `DataImage.cs`).** Every non-code allocated section of the game's GameAssembly.so
+   (.rodata, .data.rel.ro, .got, .data, .bss, ...) at its original offset, plus a list of the 450k slots holding
+   image-relative pointers. `runtime/rehost/bonk_rehost.cpp` reserves the original address range, maps only the data,
+   and adds the base to those slots. Code pointers stay guest addresses, and translated code calls them through
+   `Dispatch`.
+4. **Glue.** The runtime calls `g_CodegenRegistration` during `il2cpp_init`. Ours loads the image and passes the
+   image's own `g_CodeRegistration`/`g_MetadataRegistration` to `il2cpp_codegen_register`.
+
+The boundary is small. In libil2cpp, the only function pointers taken from generated data that the native runtime
+**calls** have fixed C signatures:
+- invokers;
+- module initializers;
+- P/Invoke marshal to/from native and cleanup;
+- CCW factories;
+- reverse P/Invoke wrappers (11 in the game).
+
+The loader overwrites those slots (21k in the game) with native entry stubs. Everything else (method pointers,
+generic methods, adjustor thunks, delegate wrappers) is only called by generated code, or passed to an invoker.
+
+**Shared runtime state.** Generated code reads exactly one mutable runtime global, `il2cpp_defaults`, through one
+GOT slot (in both `testproj` and the game; 17k sites in the game, in inlined marshaling helpers).
+`SharedDataResolver.cs` finds such slots: they are GOT slots that generated code reads, whose target is writable data
+that runtime code also references. It names them by decoding the matched function in the full-symbol reference build
+at the same instruction index; for `il2cpp_defaults` that was 304 of 304 votes. The loader points the slot at the
+native runtime's copy.
+
+**Runtime function names must be exact here.** Loopback runs the original bytes, so a wrong name was harmless. The
+re-host calls the native function **by name**. A function whose body is `IL2CPP_UNREACHABLE` compiles to nothing, so
+its symbol aliases the next function: `ThreadPool.ReportThreadStatus` had the same address as `RequestWorkerThread`.
+The matcher now prefers the symbol that has a size. That fixed five names, three of them real misnamings, including
+the one that kept thread-pool workers from starting.
+
+Result on `testproj`: all 37 test lines identical to the native player. The game builds (253k functions, 505 runtime
+bridges, all resolved) and boots through the loading scene to the same point as the original player in a headless,
+Steam-less sandbox. That point is where the original itself fails in that setup.
 
 ## Asset retargeting
 

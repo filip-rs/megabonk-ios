@@ -12,12 +12,15 @@
 //   BONK_LB_RANGE=a:b     patch only table entries a..b-1 (bisect by index)
 //   BONK_LB_STACK=<MB>    guest stack size per thread (default 8)
 //   BONK_LB_VERBOSE=1     log what happens
+//   BONK_LB_CENSUS=<file> record every native<->translated crossing (kind, callee, caller, count) as TSV, written
+//                         every 30 s and at exit. These crossings are what the iOS runtime must bridge by signature.
 #include "xlat/bonk_xlat.h"
 #include <dlfcn.h>
 #include <link.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -25,10 +28,12 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
 extern "C" u64 bonk_image_base = 0;
+extern "C" u64 bonk_image_size = 0;
 
 struct BonkFnEntry
 {
@@ -119,16 +124,24 @@ struct SaveArea
 static_assert(sizeof(SaveArea) == 192, "matches bonk_lb_asm.S");
 } // namespace
 
+#include "bridge/bonk_census.h"
+
 // ---------------------------------------------------------------------------------------------------------------
 // Translated → native
 // ---------------------------------------------------------------------------------------------------------------
-extern "C" void bonk_bridge(BonkCpu* cpu, u64 target)
+static void Bridge(BonkCpu* cpu, u64 target)
 {
     Thread& t = CurrentThread();
     // A translated function the native callee calls back into gets its guest frame below ours.
     struct Restore { Thread& t; u64 top; ~Restore() { t.guestTop = top; } } restore{t, t.guestTop};
     t.guestTop = (cpu->gpr[4] - 128) & ~15ull;
     bonk_native_call(cpu, target);
+}
+
+extern "C" void bonk_bridge(BonkCpu* cpu, u64 target)
+{
+    census::Record(census::Direct, target, (u64)__builtin_return_address(0));
+    Bridge(cpu, target);
 }
 
 /// True if va lies in an executable mapping (cached parse of /proc/self/maps, refreshed on a miss).
@@ -174,7 +187,7 @@ static void CheckTarget(BonkCpu* cpu, u64 target, void* caller, const char* kind
     std::abort();
 }
 
-static inline void Dispatch(BonkCpu* cpu, u64 target, void* caller, const char* kind)
+static inline void Dispatch(BonkCpu* cpu, u64 target, void* caller, census::Kind kind)
 {
     if (target - bonk_image_base < (1ull << 40))
         if (const BonkFnEntry* e = Find(target - bonk_image_base))
@@ -182,18 +195,19 @@ static inline void Dispatch(BonkCpu* cpu, u64 target, void* caller, const char* 
             e->fn(cpu);
             return;
         }
-    CheckTarget(cpu, target, caller, kind);
-    bonk_bridge(cpu, target);
+    CheckTarget(cpu, target, caller, kind == census::Call ? "indirect call" : "indirect jump");
+    census::Record(kind, target, (u64)caller);
+    Bridge(cpu, target);
 }
 
 extern "C" void bonk_call(BonkCpu* cpu, u64 target)
 {
-    Dispatch(cpu, target, __builtin_return_address(0), "indirect call");
+    Dispatch(cpu, target, __builtin_return_address(0), census::Call);
 }
 
 extern "C" void bonk_jump(BonkCpu* cpu)
 {
-    Dispatch(cpu, cpu->target, __builtin_return_address(0), "indirect jump");
+    Dispatch(cpu, cpu->target, __builtin_return_address(0), census::Jump);
 }
 
 extern "C" void bonk_bad_jump(BonkCpu* cpu, u64 from, u64 target)
@@ -207,6 +221,7 @@ extern "C" void bonk_bad_jump(BonkCpu* cpu, u64 from, u64 target)
 // ---------------------------------------------------------------------------------------------------------------
 extern "C" void bonk_entry_c(SaveArea* s, const u64* nativeStackArgs)
 {
+    census::Record(census::Entry, s->r11, nativeStackArgs[-1]); // [rbp+8] in bonk_entry: the native return address
     Thread& t = CurrentThread();
     EnsureScannedStack(t);
     BonkCpu* cpu = &t.cpu;
@@ -323,5 +338,6 @@ extern "C" void* dlopen(const char* file, int mode)
 __attribute__((constructor)) static void BonkLoopbackInit()
 {
     g_verbose = std::getenv("BONK_LB_VERBOSE") != nullptr;
+    census::Start();
     Log("loopback runtime loaded");
 }

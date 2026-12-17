@@ -25,6 +25,7 @@ namespace Bonk.Cli
                     "translate" => await TranslateCommand.RunAsync(opts),
                     "loopback" => await LoopbackCommand.RunAsync(opts),
                     "registration" => await RegistrationCommand.RunAsync(opts),
+                    "rehost" => await RehostCommand.RunAsync(opts),
                     _ => Unknown(args[0]),
                 };
             }
@@ -60,6 +61,10 @@ namespace Bonk.Cli
                   registration   Read the IL2CPP code registration and check every native entry point is translated.
                   loopback       Link the translation into an LD_PRELOAD library that runs it inside the real
                                  Linux player (work/loopback/libbonk_loopback.so).
+                  rehost         Build a replacement GameAssembly.so: the translation on a natively compiled
+                                 IL2CPP runtime plus a data image (the iOS architecture, run on Linux) in a
+                                 player folder (work/rehost/player). Options: --unity <path>, --jobs <n>,
+                                 --ref <reference-full GameAssembly.so> (names shared runtime globals).
 
                 common options:
                   --game <dir>     Game install folder (default: auto-detect Steam 'Megabonk').

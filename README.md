@@ -33,7 +33,8 @@ translator can be validated on a PC before anything touches a phone. See [docs/A
 | S3 Asset retargeting on our own test project | not started |
 | S4a Translator core: all 253k generated functions translate + compile; differential tests pass | done |
 | S4b Differential tests also on arm64 (qemu); Linux loopback: testproj fully translated, output identical to native | done |
-| M1 Megabonk in Linux loopback, 100% translated | in progress |
+| M1 Megabonk in Linux loopback, 100% translated | done (played a round) |
+| M1.5 Re-host: translation on a natively compiled libil2cpp + data image (iOS architecture on Linux); testproj identical to native | done, game run pending |
 | M2 Boots to menu on iPhone | — |
 | M3 Playable with touch controls | — |
 
@@ -65,6 +66,8 @@ dotnet run -c Release --project src/Bonk.Cli -- translate --compile   # x86-64 �
 dotnet run -c Release --project src/Bonk.Cli -- loopback              # work/loopback/libbonk_loopback.so (LD_PRELOAD)
 tools/run-loopback.sh ~/.local/share/Steam/steamapps/common/Megabonk  # backs up saves, runs the player translated
 dotnet run -c Release --project src/Bonk.Cli -- registration          # IL2CPP code registration: every native entry point translated?
+dotnet run -c Release --project src/Bonk.Cli -- rehost                # GameAssembly.so on a natively built libil2cpp (work/rehost/player)
+tools/run-rehost.sh                                                   # backs up saves, runs the re-hosted player
 dotnet test -c Release        # parser tests + differential translator tests (needs the host clang++)
 ```
 
@@ -77,7 +80,7 @@ src/Bonk.Il2Cpp       game install discovery, global-metadata.dat reader
 src/Bonk.Assets       Unity serialized files / bundles (retargeting comes later)
 src/Bonk.Translator   code survey, runtime matcher, x86-64 → C++ translator (X86/)
 runtime/xlat/         header included by translated code: guest CPU state and exact x86 semantics
-runtime/              C/C++/ObjC code compiled into the app (bridge, shims, touch overlay, loopback harness)
+runtime/              C/C++/ObjC code compiled into the app (bridge, shims, touch overlay, loopback + re-host harnesses)
 testproj/             our own tiny Unity project: runtime reference builds + translator test oracle (no game content)
 tests/                xunit tests (C++ fixtures compiled with the host clang at test time)
 tools/git-hooks/      pre-commit guard against committing game-derived files

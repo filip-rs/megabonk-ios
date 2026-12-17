@@ -191,14 +191,17 @@ internal static class MatchRuntimeCommand
 
     private static Dictionary<ulong, string> LoadFunctionNames(ElfFile symbolsFile)
     {
-        var names = new Dictionary<ulong, string>();
+        // Several symbols can share an address: a function whose body is unreachable (IL2CPP_UNREACHABLE after a
+        // not-implemented icall) compiles to nothing and lands on the next function. The name that belongs to the code
+        // there is the one with a size; after that prefer functions, global symbols, then the longer (mangled) name.
+        var best = new Dictionary<ulong, ElfSymbol>();
+        static (bool, bool, bool, int) Rank(ElfSymbol s) => (s.Size > 0, s.IsFunction, s.Bind != ElfSymbol.STB_LOCAL, s.Name.Length);
         foreach (var s in symbolsFile.Symbols.Concat(symbolsFile.DynamicSymbols))
         {
             if (!s.IsDefined || s.Value == 0 || s.Name.Length == 0) continue;
             if (!s.IsFunction && s.Type != ElfSymbol.STT_NOTYPE) continue;
-            if (!names.TryGetValue(s.Value, out var existing) || (s.Bind != ElfSymbol.STB_LOCAL && existing.Length < s.Name.Length))
-                names[s.Value] = s.Name;
+            if (!best.TryGetValue(s.Value, out var existing) || Rank(s).CompareTo(Rank(existing)) > 0) best[s.Value] = s;
         }
-        return names;
+        return best.ToDictionary(kv => kv.Key, kv => kv.Value.Name);
     }
 }
