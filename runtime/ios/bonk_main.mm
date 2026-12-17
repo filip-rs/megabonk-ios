@@ -3,6 +3,7 @@
 // UnityFramework class directly.
 #include "UnityFramework/UnityFramework.h"
 #include <fcntl.h>
+#include <mach-o/loader.h>
 #include <signal.h>
 #include <sys/ucontext.h>
 #include <unistd.h>
@@ -47,6 +48,16 @@ static void CrashHandler(int sig, siginfo_t* info, void* context)
         int n = snprintf(line, sizeof line, "\n[bonk] fatal signal %d at address %p; executable base %p\n[bonk]   pc +0x%lx\n[bonk]   lr +0x%lx\n",
                          sig, info->si_addr, (void*)base, (unsigned long)(pc - base), (unsigned long)(lr - base));
         write(STDERR_FILENO, line, n);
+        // The executable's UUID identifies the build whose symbols match these offsets.
+        auto* lc = (const load_command*)((const char*)&_mh_execute_header + sizeof(mach_header_64));
+        for (uint32_t i = 0; i < _mh_execute_header.ncmds; i++, lc = (const load_command*)((const char*)lc + lc->cmdsize))
+            if (lc->cmd == LC_UUID)
+            {
+                const uint8_t* u = ((const uuid_command*)lc)->uuid;
+                n = snprintf(line, sizeof line, "[bonk]   executable uuid %02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X\n",
+                             u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]);
+                write(STDERR_FILENO, line, n);
+            }
         for (int depth = 0; fp && depth < 128; depth++)
         {
             uintptr_t ret = ((uintptr_t*)fp)[1], next = ((uintptr_t*)fp)[0];

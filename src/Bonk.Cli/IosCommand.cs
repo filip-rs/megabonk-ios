@@ -74,6 +74,16 @@ internal static partial class IosCommand
             return 4;
         }
         Console.WriteLine($"linked {exe} ({new FileInfo(exe).Length / 1e6:F0} MB, {lsw.Elapsed.TotalSeconds:F0}s)");
+        // Keep each build's executable by UUID: crash traces in player.log name the UUID (tools/symbolize-ios-log.sh).
+        var uuid = Regex.Match(await Tool.Output("llvm-objdump", "--macho", "--private-headers", exe), @"uuid ([0-9A-F-]{36})").Groups[1].Value;
+        if (uuid.Length > 0)
+        {
+            var symbols = Path.Combine(outDir, "symbols");
+            Directory.CreateDirectory(symbols);
+            File.Copy(exe, Path.Combine(symbols, uuid), true);
+            foreach (var old in new DirectoryInfo(symbols).EnumerateFiles().OrderByDescending(f => f.LastWriteTimeUtc).Skip(5)) old.Delete();
+            Console.WriteLine($"executable uuid {uuid} (symbols kept in {symbols})");
+        }
 
         // ---- Bundle: Info.plist, Data ----
         var sdkVersion = Regex.Match(Path.GetFileName(sdk.TrimEnd('/')), @"\d+(\.\d+)*").Value is { Length: > 0 } v ? v
