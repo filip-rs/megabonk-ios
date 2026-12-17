@@ -20,7 +20,15 @@ internal sealed record NativeTarget(string Name, string Triple, string BaselibPl
 /// </summary>
 internal static class NativeRuntimeBuild
 {
-    public sealed record Options(string Il2CppRoot, NativeTarget Target, string ObjDir, int Jobs, bool WriteBarriers);
+    /// <param name="Overrides">libil2cpp source (path relative to libil2cpp) → our file compiled instead, which includes the original.</param>
+    public sealed record Options(string Il2CppRoot, NativeTarget Target, string ObjDir, int Jobs, bool WriteBarriers,
+        IReadOnlyDictionary<string, string>? Overrides = null);
+
+    /// <summary>Our wrappers around libil2cpp sources (runtime/il2cpp-overrides): unmodified source plus accessors.</summary>
+    public static IReadOnlyDictionary<string, string> DefaultOverrides(string repoRuntimeDir) => new Dictionary<string, string>
+    {
+        ["metadata/GenericMethod.cpp"] = Path.Combine(repoRuntimeDir, "il2cpp-overrides", "bonk_GenericMethod.cpp"),
+    };
 
     private sealed record Unit(string Group, string Source, string Object, IReadOnlyList<string> Args, bool IsC);
 
@@ -59,7 +67,14 @@ internal static class NativeRuntimeBuild
         return units.Select(u => u.Object).ToList();
     }
 
-    private static List<Unit> Plan(Options o)
+    /// <summary>Flags for our own C++ that includes libil2cpp headers (the language standard is left to the caller).</summary>
+    public static string[] ConsumerFlags(Options o)
+    {
+        var (common, runtimeDefs, _) = Flags(o);
+        return [.. common, "-fno-rtti", .. o.Target.CxxFlags, .. runtimeDefs];
+    }
+
+    private static (string[] Common, string[] RuntimeDefs, string[] GcDefs) Flags(Options o)
     {
         string root = o.Il2CppRoot, lib = Path.Combine(root, "libil2cpp");
         var t = o.Target;
@@ -83,6 +98,14 @@ internal static class NativeRuntimeBuild
             "-DGC_VERSION_MICRO=0", "-DGC_THREADS=1", "-DUSE_MMAP=1", "-DUSE_MUNMAP=1",
             "-I" + Path.Combine(root, "external", "bdwgc", "libatomic_ops", "src"), "-I" + Path.Combine(root, "external", "bdwgc", "include"),
         ];
+        return (common, runtimeDefs, gcDefs);
+    }
+
+    private static List<Unit> Plan(Options o)
+    {
+        string root = o.Il2CppRoot, lib = Path.Combine(root, "libil2cpp");
+        var t = o.Target;
+        var (common, runtimeDefs, gcDefs) = Flags(o);
 
         var units = new List<Unit>();
         void Add(string group, string src, string[] args, bool isC)
@@ -91,7 +114,12 @@ internal static class NativeRuntimeBuild
             units.Add(new Unit(group, src, Path.Combine(o.ObjDir, group, Path.ChangeExtension(rel, ".o")), args, isC));
         }
         foreach (var src in Directory.EnumerateFiles(lib, "*.cpp", SearchOption.AllDirectories).Where(p => !p.Contains($"{Path.DirectorySeparatorChar}pch{Path.DirectorySeparatorChar}")).Order(StringComparer.Ordinal))
-            Add("il2cpp", src, [.. common, "-std=c++11", "-fno-rtti", .. t.CxxFlags, .. runtimeDefs], false);
+        {
+            var rel = Path.GetRelativePath(lib, src).Replace('\\', '/');
+            var actual = o.Overrides?.GetValueOrDefault(rel) ?? src;
+            units.Add(new Unit("il2cpp", actual, Path.Combine(o.ObjDir, "il2cpp", Path.ChangeExtension(Path.GetRelativePath(root, src).Replace('/', '_').Replace('\\', '_'), ".o")),
+                [.. common, "-std=c++11", "-fno-rtti", .. t.CxxFlags, .. runtimeDefs], false));
+        }
         foreach (var src in Directory.EnumerateFiles(lib, "*.c", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
             Add("il2cpp-c", src, [.. common, .. runtimeDefs], true);
         foreach (var name in new[] { "gc.c", "krait_signal_handler.c" })

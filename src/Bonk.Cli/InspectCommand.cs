@@ -258,7 +258,7 @@ internal static partial class InspectCommand
     }
 
     /// <summary>Null-terminated strings in .rodata shaped like IL2CPP icall names ("Ns.Type::Method(args)").</summary>
-    private static List<string> ScanIcallStrings(ElfFile elf)
+    internal static List<string> ScanIcallStrings(ElfFile elf)
     {
         var rodata = elf.RequireSection(".rodata");
         var data = elf.SectionData(rodata);

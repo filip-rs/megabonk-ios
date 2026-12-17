@@ -214,6 +214,29 @@ Result on `testproj`: all 37 test lines identical to the native player. The game
 bridges, all resolved) and boots through the loading scene to the same point as the original player in a headless,
 Steam-less sandbox. That point is where the original itself fails in that setup.
 
+### Typed crossings (the iOS boundary)
+
+Inside translated code the x86-64 System V convention holds. Native code on iOS uses AAPCS64, so every crossing
+needs the real C signature. `runtime/bridge/bonk_abi.h` reads System V arguments from the guest registers and stack
+and makes an ordinary typed C++ call, so the compiler applies the native convention. Entries work the same way in
+reverse. All signatures come from declarations or metadata, never from guesses:
+
+| Crossing | Count (game) | Typed from |
+|---|---|---|
+| Runtime functions called directly | 441 | Demangled name, called by name in a TU that includes all libil2cpp headers. C++ overload resolution picks the declaration, and constructors and destructors become placement-new and explicit destructor calls (`BridgeGenerator.cs`) |
+| Imports: libm, memcpy, PAL (`SystemNative_*`, zlib) | 64 | Fixed C types for libc; declarations harvested from libil2cpp's `.cpp` files for the PAL |
+| Internal calls (engine bindings) | 1,513 | The name passed to `il2cpp_codegen_resolve_icall` → the metadata method → `RuntimeTypes` (the binary's `Il2CppType` table) → C function type. The resolve bridge registers native pointer → `bonk::Indirect<sig>` (`IcallThunks.cs`) |
+| libil2cpp stubs and invokers stored in `MethodInfo` (array invokers, fully-shared-generic redirects, missing/ambiguous/too-deep stubs) | 11 | Public getters, or a wrapper that compiles `GenericMethod.cpp` unmodified plus accessors for its file-local stubs (`runtime/il2cpp-overrides`) |
+| Invokers, module initializers, marshaling functions (entries) | 21k slots | Fixed signatures (`bonk::InvokerEntry<f_x>` and friends) |
+| P/Invokes into desktop libraries (Steam, libudev, SDL2) | — | On iOS, stubs that return 0 (`bonk_pinvoke.cpp`); real libraries on Linux unless `BONK_IOS_SHIMS=1` |
+
+`BONK_STRICT=1` makes any crossing without a typed bridge fatal, with a diagnostic, so the Linux re-host finds what
+the iOS build could not call. Results:
+- `testproj`: strict, all 37 lines identical to native.
+- The game: strict with iOS shims on a virtual X display reaches the title screen and its first-run dialog.
+
+`tools/run-rehost.sh --ios` runs a whole session this way, in a separate home folder.
+
 ## Asset retargeting
 
 - Patch the target platform in every serialized file and Addressables bundle.

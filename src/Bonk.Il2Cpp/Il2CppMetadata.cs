@@ -25,7 +25,11 @@ public readonly record struct TypeDef(
     int EventStart, int PropertyStart, int NestedTypesStart, int InterfacesStart, int VtableStart,
     int InterfaceOffsetsStart, ushort MethodCount, ushort PropertyCount, ushort FieldCount, ushort EventCount,
     ushort NestedTypeCount, ushort VtableCount, ushort InterfacesCount, ushort InterfaceOffsetsCount,
-    uint Bitfield, uint Token);
+    uint Bitfield, uint Token)
+{
+    public bool IsValueType => (Bitfield & 1) != 0;
+    public bool IsEnum => (Bitfield & 2) != 0;
+}
 
 /// <summary>Il2CppImageDefinition (metadata v29).</summary>
 public readonly record struct ImageDef(
@@ -107,6 +111,22 @@ public sealed class Il2CppMetadata
 
     public static Il2CppMetadata Load(string path) => new(File.ReadAllBytes(path));
 
+    /// <summary>Il2CppParameterDefinition: nameIndex, token, typeIndex (12 bytes).</summary>
+    public (uint NameIndex, uint Token, int TypeIndex) Parameter(int index)
+    {
+        var (off, _) = Tables["parameters"];
+        int o = off + index * 12;
+        return (U32(Data, o), U32(Data, o + 4), I32(Data, o + 8));
+    }
+
+    /// <summary>Il2CppFieldDefinition: nameIndex, typeIndex, token (12 bytes).</summary>
+    public (uint NameIndex, int TypeIndex, uint Token) Field(int index)
+    {
+        var (off, _) = Tables["fields"];
+        int o = off + index * 12;
+        return (U32(Data, o), I32(Data, o + 4), U32(Data, o + 8));
+    }
+
     public string GetString(uint index)
     {
         var (off, size) = Tables["string"];
@@ -115,14 +135,39 @@ public sealed class Il2CppMetadata
         return Encoding.UTF8.GetString(end < 0 ? span : span[..end]);
     }
 
+    /// <summary>
+    /// Full name with nested types separated by '/' ("Ns.Outer/Inner"). The declaring type comes from the nestedTypes
+    /// table: TypeDef.DeclaringTypeIndex indexes the runtime type table in the binary, not the type definitions.
+    /// </summary>
     public string TypeFullName(int typeIndex)
     {
         var t = Types[typeIndex];
         var name = GetString(t.NameIndex);
-        if (t.DeclaringTypeIndex >= 0 && t.DeclaringTypeIndex < Types.Length)
-            return TypeFullName(t.DeclaringTypeIndex) + "/" + name;
+        if (DeclaringTypes.TryGetValue(typeIndex, out int outer)) return TypeFullName(outer) + "/" + name;
         var ns = GetString(t.NamespaceIndex);
         return ns.Length > 0 ? ns + "." + name : name;
+    }
+
+    private Dictionary<int, int>? _declaring;
+
+    /// <summary>Nested type definition index → declaring type definition index.</summary>
+    public IReadOnlyDictionary<int, int> DeclaringTypes => _declaring ??= BuildDeclaringTypes();
+
+    private Dictionary<int, int> BuildDeclaringTypes()
+    {
+        var map = new Dictionary<int, int>();
+        var (off, size) = Tables["nestedTypes"];
+        for (int i = 0; i < Types.Length; i++)
+        {
+            var t = Types[i];
+            for (int k = 0; k < t.NestedTypeCount; k++)
+            {
+                long o = off + (long)(t.NestedTypesStart + k) * 4;
+                if (o + 4 > off + size) break;
+                map.TryAdd(I32(Data, (int)o), i);
+            }
+        }
+        return map;
     }
 
     public string MethodFullName(int methodIndex)

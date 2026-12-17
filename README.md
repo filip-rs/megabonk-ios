@@ -35,6 +35,8 @@ translator can be validated on a PC before anything touches a phone. See [docs/A
 | S4b Differential tests also on arm64 (qemu); Linux loopback: testproj fully translated, output identical to native | done |
 | M1 Megabonk in Linux loopback, 100% translated | done (played a round) |
 | M1.5 Re-host: translation on a natively compiled libil2cpp + data image (iOS architecture on Linux); testproj identical to native | done, game run pending |
+| M1.6 Typed crossings (iOS boundary): strict mode, testproj identical; game reaches the title screen with every crossing typed | done |
+| S2a iOS SDK via GitHub Actions; arm64-apple-ios compile + link on Linux | done |
 | M2 Boots to menu on iPhone | — |
 | M3 Playable with touch controls | — |
 
@@ -43,8 +45,9 @@ translator can be validated on a PC before anything touches a phone. See [docs/A
 - Linux (macOS should work too) with **.NET 10 SDK**, **clang + lld** (LLVM), cmake, ninja
 - Megabonk installed through Steam (**Linux build**)
 - Unity Hub + **Unity 2023.2.22f1** with the **iOS Build Support** and **Linux Build Support (IL2CPP)** modules
-- Later milestones: an iOS SDK (copied once from a Mac or extracted from Xcode.xip), and your signing `.p12` +
-  `.mobileprovision`
+- For the iOS build: the iPhoneOS SDK, fetched by the `ios-sdk` GitHub Actions workflow (macOS runner, no game files
+  involved): `gh workflow run ios-sdk.yml`, then `gh run download --name ios-sdk --dir work/ios-sdk` and unpack it
+  there. The IPA is built unsigned; sign it on your device.
 
 Arch Linux: `sudo pacman -S dotnet-sdk lld`
 
@@ -67,7 +70,7 @@ dotnet run -c Release --project src/Bonk.Cli -- loopback              # work/loo
 tools/run-loopback.sh ~/.local/share/Steam/steamapps/common/Megabonk  # backs up saves, runs the player translated
 dotnet run -c Release --project src/Bonk.Cli -- registration          # IL2CPP code registration: every native entry point translated?
 dotnet run -c Release --project src/Bonk.Cli -- rehost                # GameAssembly.so on a natively built libil2cpp (work/rehost/player)
-tools/run-rehost.sh                                                   # backs up saves, runs the re-hosted player
+tools/run-rehost.sh [--ios]                                           # runs the re-hosted player (--ios: simulate iOS, own home folder)
 dotnet test -c Release        # parser tests + differential translator tests (needs the host clang++)
 ```
 

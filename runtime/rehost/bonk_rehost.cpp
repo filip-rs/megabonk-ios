@@ -11,13 +11,18 @@
 // The runtime calls g_CodegenRegistration during il2cpp_init; it loads the image and registers its code and
 // metadata tables with the native runtime.
 //
+// Crossings are typed where the signature is known (bridge/bonk_abi.h: runtime functions, imports, the fixed-signature
+// entries). Calls to native code without a known signature use the System V passthrough, which only works on x86-64;
+// BONK_STRICT=1 turns those into errors, to find what the iOS build would not be able to call.
+//
 // Environment: BONK_IMAGE=<path> (default: bonk-image.bin next to this library), BONK_LB_STACK=<MB>,
-// BONK_LB_VERBOSE=1, BONK_LB_CENSUS=<file> (see bridge/bonk_census.h).
+// BONK_LB_VERBOSE=1, BONK_LB_CENSUS=<file> (see bridge/bonk_census.h), BONK_STRICT=1.
 #include "xlat/bonk_xlat.h"
 #include <dlfcn.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -54,12 +59,14 @@ extern "C" const u64 bonk_wrapper_count;
 extern "C" const u64 bonk_registration[3]; // image offsets of g_CodeRegistration, g_MetadataRegistration, codegen options
 
 extern "C" void bonk_native_call(BonkCpu* cpu, u64 target);
+typedef void (*BonkThunk)(BonkCpu* cpu, u64 fn); // typed bridge for calls through a native function pointer
 extern "C" void* il2cpp_gc_alloc_fixed(size_t size);
 extern "C" size_t il2cpp_gc_get_heap_size();
 
 namespace
 {
 bool g_verbose = false;
+bool g_strict = false;
 u64 g_stackSize = 8ull << 20;
 
 void Log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -239,9 +246,12 @@ void il2cpp_codegen_register(const Il2CppCodeRegistration* const codeRegistratio
                              const Il2CppCodeGenOptions* const codeGenOptions);
 typedef void (*CodegenRegistrationFunction)();
 
+extern "C" void bonk_register_runtime_natives(); // bonk_runtime_natives.cpp
+
 static void BonkCodegenRegistration()
 {
     LoadImage();
+    bonk_register_runtime_natives();
     il2cpp_codegen_register((const Il2CppCodeRegistration*)(bonk_image_base + bonk_registration[0]),
                             (const Il2CppMetadataRegistration*)(bonk_image_base + bonk_registration[1]),
                             (const Il2CppCodeGenOptions*)(bonk_image_base + bonk_registration[2]));
@@ -254,21 +264,131 @@ char __start_il2cpp = 0;
 char __stop_il2cpp = 0;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Translated → native
+// Frames for typed crossings (bridge/bonk_abi.h)
 // ---------------------------------------------------------------------------------------------------------------
-static void Bridge(BonkCpu* cpu, u64 target)
+extern "C" u64 bonk_native_enter(BonkCpu* cpu)
 {
     Thread& t = CurrentThread();
+    u64 saved = t.guestTop;
     // A translated function the native callee calls back into gets its guest frame below ours.
-    struct Restore { Thread& t; u64 top; ~Restore() { t.guestTop = top; } } restore{t, t.guestTop};
     t.guestTop = (cpu->gpr[4] - 128) & ~15ull;
+    return saved;
+}
+
+extern "C" void bonk_native_leave(u64 saved)
+{
+    t_thread->guestTop = saved;
+}
+
+extern "C" BonkCpu* bonk_guest_enter(u64* saved)
+{
+    Thread& t = CurrentThread();
+    EnsureScannedStack(t);
+    u64 rsp = ((t.guestTop - 16 * 8) & ~15ull) - 8; // rsp % 16 == 8 at function entry, like after a call
+    if (rsp < t.guestLo + 4096) Fatal("guest stack overflow");
+    st64(rsp, 0); // guest return address: none (returns to native code)
+    *saved = t.guestTop;
+    t.guestTop = rsp - 128;
+    t.cpu.gpr[4] = rsp;
+    return &t.cpu;
+}
+
+extern "C" void bonk_guest_leave(u64 saved)
+{
+    t_thread->guestTop = saved;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Translated → native
+// ---------------------------------------------------------------------------------------------------------------
+/// System V passthrough to native code of unknown signature (x86-64 only).
+static void Bridge(BonkCpu* cpu, u64 target)
+{
+    u64 saved = bonk_native_enter(cpu);
+    struct Restore { u64 saved; ~Restore() { bonk_native_leave(saved); } } restore{saved};
     bonk_native_call(cpu, target);
+}
+
+static void Untyped(BonkCpu* cpu, u64 target, const char* what, void* caller = nullptr)
+{
+    if (g_strict)
+    {
+        Dl_info di{}, ci{};
+        dladdr((void*)target, &di);
+        if (caller) dladdr(caller, &ci);
+        Fatal("%s to native %p (%s+0x%llx %s) has no typed bridge; caller %s+0x%llx %s, guest rsp %p", what, (void*)target,
+              di.dli_fname ? di.dli_fname : "?", (unsigned long long)(target - (u64)di.dli_fbase), di.dli_sname ? di.dli_sname : "",
+              ci.dli_fname ? ci.dli_fname : "?", (unsigned long long)((u64)caller - (u64)ci.dli_fbase), ci.dli_sname ? ci.dli_sname : "",
+              (void*)cpu->gpr[4]);
+    }
+    Bridge(cpu, target);
 }
 
 extern "C" void bonk_bridge(BonkCpu* cpu, u64 target)
 {
     census::Record(census::Direct, target, (u64)__builtin_return_address(0));
-    Bridge(cpu, target);
+    Untyped(cpu, target, "direct call");
+}
+
+// Native functions translated code reaches through pointers (resolved internal calls, ...), with their typed bridge.
+namespace
+{
+struct NativeThunkSlot
+{
+    std::atomic<u64> fn{0};
+    std::atomic<BonkThunk> thunk{nullptr};
+};
+constexpr u64 kThunkSlots = 1ull << 16;
+NativeThunkSlot g_thunks[kThunkSlots];
+
+BonkThunk FindThunk(u64 fn)
+{
+    for (u64 i = (fn >> 4) * 0x9E3779B97F4A7C15ull >> 48, n = 0; n < kThunkSlots; i = (i + 1) & (kThunkSlots - 1), n++)
+    {
+        u64 cur = g_thunks[i].fn.load(std::memory_order_acquire);
+        if (cur == fn) return g_thunks[i].thunk.load(std::memory_order_acquire);
+        if (cur == 0) return nullptr;
+    }
+    return nullptr;
+}
+} // namespace
+
+struct BonkIcallThunk
+{
+    const char* name;
+    BonkThunk thunk;
+};
+extern "C" const BonkIcallThunk bonk_icall_thunks[]; // generated, sorted by name
+extern "C" const u64 bonk_icall_thunk_count;
+extern "C" void bonk_register_native(u64 fn, BonkThunk thunk);
+
+/// Called by the il2cpp_codegen_resolve_icall bridge with the name and the native function it resolved to.
+extern "C" void bonk_after_resolve_icall(const char* name, u64 fn)
+{
+    if (!fn || !name) return;
+    const BonkIcallThunk* end = bonk_icall_thunks + bonk_icall_thunk_count;
+    const BonkIcallThunk* it = std::lower_bound(bonk_icall_thunks, end, name,
+                                                [](const BonkIcallThunk& t, const char* n) { return std::strcmp(t.name, n) < 0; });
+    if (it != end && std::strcmp(it->name, name) == 0) bonk_register_native(fn, it->thunk);
+    else Log("internal call %s has no typed bridge", name);
+}
+
+extern "C" void bonk_register_native(u64 fn, BonkThunk thunk)
+{
+    if (!fn || !thunk) return;
+    for (u64 i = (fn >> 4) * 0x9E3779B97F4A7C15ull >> 48, n = 0; n < kThunkSlots; i = (i + 1) & (kThunkSlots - 1), n++)
+    {
+        u64 cur = 0;
+        if (g_thunks[i].fn.load(std::memory_order_acquire) == fn) { g_thunks[i].thunk.store(thunk, std::memory_order_release); return; }
+        // Publish the thunk before the key so a reader that sees the key also sees the thunk.
+        if (g_thunks[i].fn.load(std::memory_order_relaxed) == 0)
+        {
+            g_thunks[i].thunk.store(thunk, std::memory_order_release);
+            if (g_thunks[i].fn.compare_exchange_strong(cur, fn, std::memory_order_acq_rel)) return;
+            if (cur == fn) { g_thunks[i].thunk.store(thunk, std::memory_order_release); return; }
+        }
+    }
+    Fatal("native thunk table full");
 }
 
 extern "C" [[noreturn]] void bonk_missing(BonkCpu* cpu, const char* name)
@@ -295,7 +415,12 @@ static inline void Dispatch(BonkCpu* cpu, u64 target, void* caller, census::Kind
         return;
     }
     census::Record(kind, target, (u64)caller);
-    Bridge(cpu, target);
+    if (BonkThunk thunk = FindThunk(target))
+    {
+        thunk(cpu, target);
+        return;
+    }
+    Untyped(cpu, target, kind == census::Call ? "indirect call" : "indirect jump", caller);
 }
 
 extern "C" void bonk_call(BonkCpu* cpu, u64 target)
@@ -316,16 +441,16 @@ extern "C" void bonk_bad_jump(BonkCpu* cpu, u64 from, u64 target)
 // ---------------------------------------------------------------------------------------------------------------
 // Native → translated (entry stubs: r11 = translated function, then bonk_entry in bonk_lb_asm.S)
 // ---------------------------------------------------------------------------------------------------------------
+/// System V entry of unknown signature (x86-64 only): reverse P/Invoke wrappers until they get typed entries.
 extern "C" void bonk_entry_c(SaveArea* s, const u64* nativeStackArgs)
 {
     census::Record(census::Entry, s->r11, nativeStackArgs[-1]);
-    Thread& t = CurrentThread();
-    EnsureScannedStack(t);
-    BonkCpu* cpu = &t.cpu;
-    u64 rsp = ((t.guestTop - 16 * 8) & ~15ull) - 8; // rsp % 16 == 8 at function entry, like after a call
-    if (rsp < t.guestLo + 4096) Fatal("guest stack overflow");
+    if (g_strict) Fatal("untyped native entry into translated function %p", (void*)s->r11);
+    u64 saved;
+    BonkCpu* cpu = bonk_guest_enter(&saved);
+    struct Restore { u64 saved; ~Restore() { bonk_guest_leave(saved); } } restore{saved};
+    u64 rsp = cpu->gpr[4];
     std::memcpy((void*)(rsp + 8), nativeStackArgs, 16 * 8);
-    st64(rsp, 0); // guest return address: none (returns to native code)
     cpu->gpr[7] = s->rdi;
     cpu->gpr[6] = s->rsi;
     cpu->gpr[2] = s->rdx;
@@ -335,8 +460,6 @@ extern "C" void bonk_entry_c(SaveArea* s, const u64* nativeStackArgs)
     cpu->gpr[0] = s->rax;
     cpu->gpr[4] = rsp;
     for (int i = 0; i < 8; i++) cpu->xmm[i] = s->xmm[i];
-    struct Restore { Thread& t; u64 top; ~Restore() { t.guestTop = top; } } restore{t, t.guestTop};
-    t.guestTop = rsp - 128;
     ((BonkFn)s->r11)(cpu);
     s->rax = cpu->gpr[0];
     s->rdx = cpu->gpr[2];
@@ -347,6 +470,7 @@ extern "C" void bonk_entry_c(SaveArea* s, const u64* nativeStackArgs)
 __attribute__((constructor)) static void BonkRehostInit()
 {
     g_verbose = std::getenv("BONK_LB_VERBOSE") != nullptr;
+    g_strict = std::getenv("BONK_STRICT") != nullptr;
     if (const char* mb = std::getenv("BONK_LB_STACK")) g_stackSize = std::strtoull(mb, nullptr, 10) << 20;
     census::Start();
 }

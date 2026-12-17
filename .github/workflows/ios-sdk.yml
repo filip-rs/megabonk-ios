@@ -4,7 +4,7 @@
 #
 # Run it from the Actions tab (or `gh workflow run ios-sdk.yml`), then fetch the result with
 #   gh run download --name ios-sdk --dir work/ios-sdk
-# and unpack it with `tar -C work/ios-sdk -xf work/ios-sdk/iPhoneOS*.sdk.tar.xz`.
+# and unpack it with `tar --warning=no-unknown-keyword -C work/ios-sdk -xf work/ios-sdk/iPhoneOS*.sdk.tar.xz`.
 # The Xcode and SDK license terms apply to what you download.
 name: ios-sdk
 
