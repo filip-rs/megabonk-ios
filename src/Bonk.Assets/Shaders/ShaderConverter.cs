@@ -256,7 +256,7 @@ public sealed class ShaderConverter
                 outputs.Add(new StageOutput(module.ExecutionModel, 0, program, linuxParams));
                 continue;
             }
-            outputs.Add(BuildStage(spirv, module, program, linuxParams, common, label));
+            outputs.Add(BuildStage(spirv, module, program, linuxParams, common, label, flipVertexY: true));
         }
         return outputs;
     }
@@ -321,8 +321,8 @@ public sealed class ShaderConverter
                             var module = SpirvModule.Parse(spv);
                             if (module.ExecutionModel != model) throw new InvalidDataException($"shader {label}: glslang produced model {module.ExecutionModel} for {stage}");
                             var blocks = ExtractGlslUniformBlocks(spv, label);
-                            outputs.Add(BuildStage(spv, module, glslProg, linuxParams, common, $"{label}/{stage}", blocks,
-                                model == 0 ? prepared.Channels : null));
+                            outputs.Add(BuildStage(spv, module, glslProg, linuxParams, common, $"{label}/{stage}", flipVertexY: false,
+                                glslBuffers: blocks, vertexChannels: model == 0 ? prepared.Channels : null));
                         }
                         cache[(src.BlobIndex, src.ParamIndex)] = outputs;
                     }
@@ -807,6 +807,7 @@ public sealed class ShaderConverter
     }
 
     private StageOutput BuildStage(byte[] spirv, SpirvModule module, ProgramEntry linuxProgram, ShaderParameterBlob linuxParams, CommonParams common, string label,
+        bool flipVertexY = false,
         Dictionary<(uint Set, uint Bind), (ParamEntry Entry, ParamConstantBuffer Buffer)>? glslBuffers = null,
         List<(uint Source, uint Target)>? vertexChannels = null)
     {
@@ -935,7 +936,7 @@ public sealed class ShaderConverter
             }
         }
 
-        var msl = _compiler.CompileMsl(spirv, module.ExecutionModel, "xlatMtlMain", bindings);
+        var msl = _compiler.CompileMsl(spirv, module.ExecutionModel, "xlatMtlMain", bindings, flipVertexY: flipVertexY && module.ExecutionModel == 0);
         if (module.ExecutionModel == 0) msl = msl.Replace("[[position]]", "[[position, invariant]]");
 
         var outProgram = new ProgramEntry

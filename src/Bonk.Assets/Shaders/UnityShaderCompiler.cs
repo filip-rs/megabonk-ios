@@ -14,6 +14,7 @@ public sealed unsafe class UnityShaderCompiler
 {
     public const uint ModelVertex = 0, ModelFragment = 4, ModelGlCompute = 5;
 
+    private const uint OptionFlipVertexY = 4 | 0x01000000;
     private const uint OptionMslVersion = 17 | 0x08000000;
     private const uint OptionMslPlatform = 31 | 0x08000000;
 
@@ -91,7 +92,7 @@ public sealed unsafe class UnityShaderCompiler
         }
     }
 
-    public string CompileMsl(byte[] spirv, uint executionModel, string metalEntryName, IReadOnlyList<MslBinding> bindings, uint mslVersion = 22000)
+    public string CompileMsl(byte[] spirv, uint executionModel, string metalEntryName, IReadOnlyList<MslBinding> bindings, uint mslVersion = 22000, bool flipVertexY = false)
     {
         if (!SpirvModule.LooksLikeSpirv(spirv)) throw new InvalidDataException("not a SPIR-V module");
         var words = new uint[spirv.Length / 4];
@@ -111,6 +112,7 @@ public sealed unsafe class UnityShaderCompiler
             nint options;
             rc = _createOptions(compiler, &options);
             if (rc != 0) throw new InvalidOperationException($"SPIRV-Cross options failed ({rc}): {LastError(ctx)}");
+            _setUInt(options, OptionFlipVertexY, flipVertexY ? 1u : 0u);
             _setUInt(options, OptionMslVersion, mslVersion);
             _setUInt(options, OptionMslPlatform, 0 /* iOS */);
             rc = _installOptions(compiler, options);
