@@ -9,6 +9,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Bonk.Assets/Bonk.Assets.csproj" />
     <ProjectReference Include="../../src/Bonk.Elf/Bonk.Elf.csproj" />
     <ProjectReference Include="../../src/Bonk.Translator/Bonk.Translator.csproj" />
   </ItemGroup>

@@ -390,15 +390,20 @@ extern "C" const BonkIcallThunk bonk_icall_thunks[]; // generated, sorted by nam
 extern "C" const u64 bonk_icall_thunk_count;
 extern "C" void bonk_register_native(u64 fn, BonkThunk thunk);
 
-/// Called by the il2cpp_codegen_resolve_icall bridge with the name and the native function it resolved to.
-extern "C" void bonk_after_resolve_icall(const char* name, u64 fn)
+extern "C" u64 bonk_input_hook(const char* name, u64 fn); // runtime/touch/bonk_input.cpp
+
+/// Called by the il2cpp_codegen_resolve_icall bridge with the name and the native function it resolved to. Returns the
+/// function translated code gets: the same one, or a wrapper with the same signature (touch controls).
+extern "C" u64 bonk_after_resolve_icall(const char* name, u64 fn)
 {
-    if (!fn || !name) return;
+    if (!fn || !name) return fn;
+    fn = bonk_input_hook(name, fn);
     const BonkIcallThunk* end = bonk_icall_thunks + bonk_icall_thunk_count;
     const BonkIcallThunk* it = std::lower_bound(bonk_icall_thunks, end, name,
                                                 [](const BonkIcallThunk& t, const char* n) { return std::strcmp(t.name, n) < 0; });
     if (it != end && std::strcmp(it->name, name) == 0) bonk_register_native(fn, it->thunk);
     else Log("internal call %s has no typed bridge", name);
+    return fn;
 }
 
 extern "C" void bonk_register_native(u64 fn, BonkThunk thunk)

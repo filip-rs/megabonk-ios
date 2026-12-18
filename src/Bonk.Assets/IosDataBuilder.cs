@@ -189,6 +189,13 @@ public sealed class IosDataBuilder
             }
         }
 
+        // Retargeted bundles no longer match the CRCs their Addressables catalog was built with.
+        foreach (var catalog in Directory.EnumerateFiles(o.OutDataDir, "catalog*.json", SearchOption.AllDirectories))
+        {
+            int n = AddressablesCatalog.ClearBundleCrcs(catalog);
+            if (n > 0) log($"{Path.GetRelativePath(o.OutDataDir, catalog)}: cleared {n} bundle CRCs");
+        }
+
         bytes = Directory.EnumerateFiles(o.OutDataDir, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
         log($"iOS data: {serialized} serialized files, {bundles} bundles, {copied} copied files, {bytes / 1e6:F0} MB; {shaders} shaders, {computes} compute shaders, {textures} textures converted; skipped {skipped.Count}");
         return new Report(serialized, bundles, copied, bytes, shaders, computes, textures, skipped);

@@ -69,7 +69,7 @@ internal static partial class BridgeGenerator
         sb.Append("#include \"il2cpp-config.h\"\n#include \"codegen/il2cpp-codegen.h\"\n");
         foreach (var h in Headers(libil2cppDir)) sb.Append("#include \"").Append(h).Append("\"\n");
         sb.Append("#include \"mono/MonoPosixHelper.h\"\n#include <cmath>\n#include <cstdlib>\n#include <cstring>\n#include <exception>\n#include <new>\n");
-        sb.Append("#include \"bridge/bonk_abi.h\"\n\nextern \"C\" void bonk_after_resolve_icall(const char* name, u64 fn);\n" +
+        sb.Append("#include \"bridge/bonk_abi.h\"\n\nextern \"C\" u64 bonk_after_resolve_icall(const char* name, u64 fn);\n" +
                   "extern \"C\" u64 bonk_pinvoke_stub(const char* module, size_t moduleLength, const char* entry, size_t entryLength);\n\n");
 
         // C functions that libil2cpp declares only inside its .cpp files (the System.Native PAL, ...).
@@ -180,9 +180,10 @@ internal static partial class BridgeGenerator
         sb.Append(s.Kind == CxxKind.Function
             ? $"    bonk::Call(cpu, [&]() -> decltype(auto) {{ return {call}; }});\n"
             : $"    {call};\n");
-        // A resolved internal call is a native function pointer that translated code will call: register its bridge.
+        // A resolved internal call is a native function pointer that translated code will call: register its bridge
+        // (and let the runtime substitute a wrapper, e.g. for the touch controls' virtual keyboard).
         if (s.Name == "::il2cpp_codegen_resolve_icall" && s.Params.Count == 1)
-            sb.Append("    bonk_after_resolve_icall(p0, cpu->gpr[0]);\n");
+            sb.Append("    cpu->gpr[0] = bonk_after_resolve_icall(p0, cpu->gpr[0]);\n");
         return sb.ToString();
     }
 

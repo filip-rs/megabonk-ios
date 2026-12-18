@@ -30,16 +30,16 @@ translator can be validated on a PC before anything touches a phone. See [docs/A
 | S1 `bonkport inspect`: validate install, survey code/metadata/assets | done |
 | S1b Runtime naming: `reference` + `match-runtime` (all runtime functions named, 0 blockers) | done |
 | S2 iOS toolchain on Linux (stock Unity iOS player signed + running) | not started |
-| S3 Asset retargeting on our own test project | not started |
+| S3 Asset retargeting (verified against reference bundles of our own test project) | done |
 | S4a Translator core: all 253k generated functions translate + compile; differential tests pass | done |
 | S4b Differential tests also on arm64 (qemu); Linux loopback: testproj fully translated, output identical to native | done |
 | M1 Megabonk in Linux loopback, 100% translated | done (played a round) |
 | M1.5 Re-host: translation on a natively compiled libil2cpp + data image (iOS architecture on Linux); testproj identical to native | done, game run pending |
 | M1.6 Typed crossings (iOS boundary): strict mode, testproj identical; game reaches the title screen with every crossing typed | done |
 | S2a iOS SDK via GitHub Actions; arm64-apple-ios compile + link on Linux | done |
-| S2b `bonkport ios`: testproj translated + native libil2cpp + Unity iOS player → unsigned IPA, built on Linux | built, device test pending |
-| M2 Boots to menu on iPhone | — |
-| M3 Playable with touch controls | — |
+| S2b `bonkport ios`: testproj translated + native libil2cpp + Unity iOS player → unsigned IPA, built on Linux | done |
+| M2 Boots to menu on iPhone; shaders, compute shaders and textures converted | done (plays a round) |
+| M3 Playable with touch controls (joystick, camera drag, jump/slide/interact/pause) | built, device test pending |
 
 ## Requirements
 
@@ -72,7 +72,7 @@ tools/run-loopback.sh ~/.local/share/Steam/steamapps/common/Megabonk  # backs up
 dotnet run -c Release --project src/Bonk.Cli -- registration          # IL2CPP code registration: every native entry point translated?
 dotnet run -c Release --project src/Bonk.Cli -- rehost                # GameAssembly.so on a natively built libil2cpp (work/rehost/player)
 tools/run-rehost.sh [--ios]                                           # runs the re-hosted player (--ios: simulate iOS, own home folder)
-dotnet run -c Release --project src/Bonk.Cli -- ios --data <iOS Data> # unsigned IPA in work/ios (asset conversion still to come)
+dotnet run -c Release --project src/Bonk.Cli -- ios                   # unsigned IPA in work/ios/<Game>.ipa (converts the game's Data for iOS)
 dotnet test -c Release        # parser tests + differential translator tests (needs the host clang++)
 ```
 

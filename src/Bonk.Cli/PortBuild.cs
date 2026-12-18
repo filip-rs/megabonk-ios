@@ -325,6 +325,7 @@ internal sealed class PortBuild
             (Path.Combine(RuntimeDir, "port", "bonk_port.cpp"), Path.Combine(genDir, "bonk_port.o"), false),
             (Path.Combine(RuntimeDir, "bridge", "bonk_eh.cpp"), Path.Combine(genDir, "bonk_eh.o"), false),
             (Path.Combine(RuntimeDir, "bridge", "bonk_pinvoke.cpp"), Path.Combine(genDir, "bonk_pinvoke.o"), false),
+            (Path.Combine(RuntimeDir, "touch", "bonk_input.cpp"), Path.Combine(genDir, "bonk_input.o"), false),
         };
         if (sysv)
         {

@@ -264,13 +264,34 @@ overload resolution.
 ## Asset retargeting
 
 - Patch the target platform in every serialized file and Addressables bundle.
-- Shaders: the Linux build ships GLSL, which goes glslang → SPIR-V → SPIRV-Cross → MSL and is written in Unity's
-  Metal sub-program format (learned from reference builds of `testproj`).
+- Addressables: retargeting rewrites the bundles, so the CRCs in the content catalog no longer match and Unity
+  refuses to load them ("CRC Mismatch"; for Megabonk that is every localization table). The catalog's CRCs are set
+  to 0 ("don't check") in place (`AddressablesCatalog.cs`).
+- Shaders: the Linux build's Vulkan SPIR-V (or, for OpenGL-only shaders, its GLSL via glslang) goes through
+  SPIRV-Cross to MSL and is written in Unity's Metal sub-program format (learned from reference builds of `testproj`).
 - Textures: decode BC1–7, then encode ASTC with astcenc.
 - Built-in resources: swapped for the iOS versions from the user's Unity install, with every referenced PathID checked.
 
 ## Touch controls
 
-A native UIKit overlay (joystick, camera drag, action buttons) appears while the cursor is locked (gameplay).
-Otherwise touches act as the mouse. Input is injected as a virtual keyboard + mouse at the Unity input icall layer,
-so the game's default bindings work unchanged.
+`runtime/touch/`: a UIKit overlay on top of Unity's view, and a virtual keyboard at the engine's input icalls.
+
+- **Virtual keyboard (`bonk_input.cpp`).** The `il2cpp_codegen_resolve_icall` bridge passes every resolved internal
+  call through `bonk_input_hook`, which swaps in wrappers (same signature) for `Input.GetKeyInt/GetKeyDownInt/
+  GetKeyUpInt/anyKey`. A wrapper ORs the virtual keys into the engine's answer, so the game's input layer sees
+  ordinary key presses and its own bindings apply. Virtual key state is sampled once per frame (`Time.frameCount`),
+  which gives GetKeyDown/Up one-frame edges and makes a tap shorter than a frame still count.
+- **When to show it.** The `Cursor.lockState`/`Cursor.visible` setters are wrapped too: locked or hidden cursor
+  means mouse-look gameplay. Only then does the overlay show and claim touches; otherwise every touch goes to Unity,
+  where touches act as the mouse (menus, level-up choices).
+- **Overlay (`bonk_touch.mm`).** A floating joystick on the left half presses WASD (eight directions), and buttons on
+  the right press Space (jump), Left Ctrl (slide), E (interact) and Escape (pause): the common PC defaults. Touches
+  elsewhere fall through to Unity's view, so dragging on the right turns the camera as the mouse. Unity's view is made
+  non-exclusive so the joystick and a camera drag work at the same time.
+- **Frame rate.** `Application.targetFrameRate = -1` means "as fast as vsync allows" on desktop but 30 fps on iOS; the
+  setter maps it to 60 there, and 60 is set at start in case the game never sets it.
+
+Testing on the PC re-host: `BONK_INPUT_TEST_HOLD=<KeyCode>` holds a virtual key during gameplay,
+`BONK_INPUT_TEST_FOCUS=1` reports the app as focused (Xvfb without a window manager never gives it focus, and the
+input layer ignores keys then), `BONK_INPUT_LOG`, `BONK_INPUT_LOG_QUERIES` and `BONK_INPUT_LOG_ICALLS` log state
+changes, the keys the game polls, and every resolved internal call.

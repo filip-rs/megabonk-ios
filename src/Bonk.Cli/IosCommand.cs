@@ -143,7 +143,8 @@ internal static partial class IosCommand
         var sources = Directory.EnumerateFiles(Path.Combine(iosRef, "Classes"), "*.*", SearchOption.AllDirectories)
             .Where(f => f.EndsWith(".mm") || f.EndsWith(".m") || f.EndsWith(".cpp") || f.EndsWith(".c"))
             .Concat([Path.Combine(iosRef, "Libraries", "Il2CppOptions.cpp"), Path.Combine(iosRef, "Libraries", "RegisterFeatures.cpp"),
-                classRegSrc, icallRegSrc, Path.Combine(pb.RuntimeDir, "ios", "bonk_main.mm")])
+                classRegSrc, icallRegSrc, Path.Combine(pb.RuntimeDir, "ios", "bonk_main.mm"),
+                Path.Combine(pb.RuntimeDir, "touch", "bonk_touch.mm")])
             .ToList();
         var ver = pb.Game.UnityVersion.Split('.');
         string[] common =

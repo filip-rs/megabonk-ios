@@ -81,12 +81,15 @@ extern "C" void bonk_platform_started()
     for (int sig : signals) sigaction(sig, &sa, nullptr);
 }
 
+extern "C" void bonk_touch_install(); // runtime/touch/bonk_touch.mm
+
 int main(int argc, char* argv[])
 {
     @autoreleasepool
     {
         RedirectLog();
         bonk_platform_started();
+        bonk_touch_install();
         UnityFramework* ufw = [UnityFramework getInstance];
         if (![ufw appController]) [ufw setExecuteHeader: &_mh_execute_header];
         [ufw runUIApplicationMainWithArgc: argc argv: argv];
