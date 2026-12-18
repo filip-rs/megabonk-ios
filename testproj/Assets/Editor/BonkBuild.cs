@@ -32,6 +32,9 @@ public static class BonkBuild
     {
         var target = NamedBuildTarget.iOS;
         ConfigureCommon(target, ParseConfig(Arg("-bonkConfig") ?? "Release"));
+        // Built-in shaders a game references from unity_builtin_extra (-bonkAlwaysInclude "Name|Name|..."), so this
+        // build's unity_builtin_extra contains their iOS versions under the same object IDs.
+        if (Arg("-bonkAlwaysInclude") is { } include) AddAlwaysIncludedShaders(include.Split('|', StringSplitOptions.RemoveEmptyEntries));
         PlayerSettings.SetApplicationIdentifier(target, "dev.bonkport.testproj");
         PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
         PlayerSettings.iOS.targetOSVersionString = "15.0";
@@ -188,6 +191,24 @@ public static class BonkBuild
         w.Write(System.Text.Encoding.ASCII.GetBytes("data")); w.Write(n * 2);
         for (int i = 0; i < n; i++) w.Write((short)(Mathf.Sin(2 * Mathf.PI * (220 + 440 * i / (float)n) * i / rate) * 12000));
         return ms.ToArray();
+    }
+
+    private static void AddAlwaysIncludedShaders(IEnumerable<string> names)
+    {
+        var settings = new SerializedObject(AssetDatabase.LoadAssetAtPath<UnityEngine.Object>("ProjectSettings/GraphicsSettings.asset"));
+        var list = settings.FindProperty("m_AlwaysIncludedShaders");
+        var present = new HashSet<Shader>();
+        for (int i = 0; i < list.arraySize; i++) present.Add(list.GetArrayElementAtIndex(i).objectReferenceValue as Shader);
+        foreach (var name in names)
+        {
+            var shader = Shader.Find(name);
+            if (shader == null) { Debug.LogWarning($"[bonkport] built-in shader not found: {name}"); continue; }
+            if (!present.Add(shader)) continue;
+            list.InsertArrayElementAtIndex(list.arraySize);
+            list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = shader;
+        }
+        settings.ApplyModifiedPropertiesWithoutUndo();
+        AssetDatabase.SaveAssets();
     }
 
     private const string NativePlugin = "Assets/Plugins/bonk_native.c";

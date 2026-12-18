@@ -30,7 +30,7 @@ internal static partial class IosCommand
         var iosRef = Path.GetFullPath(opts.Get("ios-ref") ?? Path.Combine(repo, "work", "testproj", "ios-xcode"));
         if (!File.Exists(Path.Combine(iosRef, "Classes", "UnityAppController.mm")))
             throw new DirectoryNotFoundException($"no iOS export of testproj at {iosRef}: run Unity with -executeMethod BonkBuild.IosXcode -bonkOut {iosRef}");
-        var dataSrc = opts.Get("data") ?? throw new ArgumentException("--data <iOS Data folder> is required for now (asset conversion comes later)");
+        var dataSrc = opts.Get("data"); // an iOS Data folder made by Unity (testproj); otherwise converted from the game's
 
         var pb = PortBuild.Load(opts);
         var target = NativeTarget.IosArm64(sdk);
@@ -89,7 +89,16 @@ internal static partial class IosCommand
         var sdkVersion = Regex.Match(Path.GetFileName(sdk.TrimEnd('/')), @"\d+(\.\d+)*").Value is { Length: > 0 } v ? v
             : File.Exists(Path.Combine(sdk, "SDKSettings.json")) ? Regex.Match(await File.ReadAllTextAsync(Path.Combine(sdk, "SDKSettings.json")), "\"Version\"\\s*:\\s*\"([0-9.]+)\"").Groups[1].Value : "";
         await WriteInfoPlistAsync(Path.Combine(iosRef, "Info.plist"), Path.Combine(appDir, "Info.plist"), name, bundleId, opts.Get("orientation") ?? "landscape", sdkVersion);
-        CopyData(dataSrc, Path.Combine(appDir, "Data"), pb.Game.DataDir);
+        if (dataSrc is not null) CopyData(dataSrc, Path.Combine(appDir, "Data"), pb.Game.DataDir);
+        else
+        {
+            var builtinExtra = Path.Combine(iosRef, "Data", "Resources", "unity_builtin_extra");
+            var refDir = Path.Combine(opts.Work, "testproj", "ref-bundles");
+            var trees = Bonk.Assets.TypeTreeDatabase.FromBundles(Directory.Exists(refDir)
+                ? Directory.EnumerateFiles(refDir, "reference", SearchOption.AllDirectories) : []);
+            Bonk.Assets.IosDataBuilder.Build(new(pb.Game.DataDir, Path.Combine(appDir, "Data"), Path.Combine(Path.GetDirectoryName(pb.UnityEditor)!, "Data"),
+                File.Exists(builtinExtra) ? builtinExtra : null, trees, Console.WriteLine, pb.Jobs));
+        }
 
         // ---- Unsigned IPA ----
         var ipa = Path.Combine(outDir, name + ".ipa");

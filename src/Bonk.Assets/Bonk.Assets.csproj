@@ -4,5 +4,10 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AssetsTools.NET" Version="3.0.6" />
+    <ProjectReference Include="../Bonk.Elf/Bonk.Elf.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Textures/bcdec.h" />
+    <EmbeddedResource Include="Textures/bcn_helper.c" />
   </ItemGroup>
 </Project>
