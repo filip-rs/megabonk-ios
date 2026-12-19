@@ -97,3 +97,9 @@ that accepts an unsigned `.ipa` will do.
 your PC. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the design. `dotnet test -c Release` runs the tests.
 A pre-commit hook (`git config core.hooksPath tools/git-hooks`) rejects binaries and Unity/IL2CPP files, so game
 data can't be committed by accident.
+
+## License
+
+bonkport is MIT licensed (see [LICENSE](LICENSE)). The vendored decoders keep their own licenses: bcdec (MIT/Unlicense)
+and Unity's crunch fork (zlib, see `src/Bonk.Assets/Textures/crunch/LICENSE.txt`). The license covers this tool only.
+Megabonk, its code and its assets belong to their owners and are never part of this repository.
