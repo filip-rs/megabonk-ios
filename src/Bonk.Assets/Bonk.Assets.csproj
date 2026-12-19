@@ -9,5 +9,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Textures/bcdec.h" />
     <EmbeddedResource Include="Textures/bcn_helper.c" />
+    <EmbeddedResource Include="Textures/crunch_helper.cpp" />
+    <EmbeddedResource Include="Textures/crunch/crn_decomp.h" />
+    <EmbeddedResource Include="Textures/crunch/crn_defs.h" />
+    <EmbeddedResource Include="Textures/crunch/crnlib.h" />
   </ItemGroup>
 </Project>

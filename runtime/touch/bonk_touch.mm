@@ -6,7 +6,7 @@
 // right turns the camera, and menus are tapped as usual. Outside gameplay the view is hidden and claims nothing.
 //
 // The controls press keys on a virtual keyboard (bonk_input.cpp), using the default PC bindings: WASD to move, Space
-// to jump, Left Ctrl to slide, E to interact, Escape to pause.
+// to jump, Left Ctrl to slide, E to interact, Escape to pause, Tab (held) for the map.
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #include <cmath>
@@ -22,6 +22,7 @@ namespace
 // UnityEngine.KeyCode values.
 enum : int
 {
+    kTab = 9,
     kEscape = 27,
     kSpace = 32,
     kA = 97,
@@ -68,6 +69,7 @@ UIView* Circle(CGFloat radius, CGFloat fill, CGFloat border)
 {
     NSArray<BonkTouchButton*>* _buttons;
     BonkTouchButton* _pause;
+    BonkTouchButton* _map;
     UIView* _stickBase;
     UIView* _stickKnob;
     UITouch* _stickTouch;
@@ -112,6 +114,7 @@ UIView* Circle(CGFloat radius, CGFloat fill, CGFloat border)
         [self addButton:kLeftControl label:@"SLIDE" radius:36 fontSize:13],
         [self addButton:kE label:@"E" radius:28 fontSize:18],
         (_pause = [self addButton:kEscape label:@"II" radius:20 fontSize:14]),
+        (_map = [self addButton:kTab label:@"MAP" radius:20 fontSize:10]),
     ];
 
     _poll = [CADisplayLink displayLinkWithTarget:self selector:@selector(poll)];
@@ -130,6 +133,7 @@ UIView* Circle(CGFloat radius, CGFloat fill, CGFloat border)
     _buttons[1].view.center = CGPointMake(right - 186, bottom - 50);  // slide
     _buttons[2].view.center = CGPointMake(right - 52, bottom - 186);  // interact
     _pause.view.center = CGPointMake(s.width * 0.5 + 110, MAX(safe.top, 6) + 30);
+    _map.view.center = CGPointMake(s.width * 0.5 + 160, MAX(safe.top, 6) + 30); // hold to show the map
     if (!_stickTouch) [self resetStick];
 }
 

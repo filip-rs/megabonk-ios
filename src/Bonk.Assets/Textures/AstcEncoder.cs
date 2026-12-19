@@ -25,6 +25,7 @@ public sealed unsafe class AstcEncoder : IDisposable
     private delegate* unmanaged[Cdecl]<nint, void> _contextFree;
     private delegate* unmanaged[Cdecl]<nint, AstcImage*, uint*, byte*, nuint, uint, int> _compress;
     private delegate* unmanaged[Cdecl]<int, byte*> _errorString;
+    private delegate* unmanaged[Cdecl]<nint, byte*, nuint, AstcImage*, uint*, uint, int> _decompress;
 
     private nint _lib, _config, _context;
     public int BlockX { get; }
@@ -40,6 +41,7 @@ public sealed unsafe class AstcEncoder : IDisposable
         _contextFree = (delegate* unmanaged[Cdecl]<nint, void>)NativeLibrary.GetExport(_lib, "astcenc_context_free");
         _compress = (delegate* unmanaged[Cdecl]<nint, AstcImage*, uint*, byte*, nuint, uint, int>)NativeLibrary.GetExport(_lib, "astcenc_compress_image");
         _errorString = (delegate* unmanaged[Cdecl]<int, byte*>)NativeLibrary.GetExport(_lib, "astcenc_get_error_string");
+        _decompress = (delegate* unmanaged[Cdecl]<nint, byte*, nuint, AstcImage*, uint*, uint, int>)NativeLibrary.GetExport(_lib, "astcenc_decompress_image");
         _config = Marshal.AllocHGlobal(1024);
         var span = new Span<byte>((void*)_config, 1024);
         span.Clear();
@@ -100,6 +102,25 @@ public sealed unsafe class AstcEncoder : IDisposable
             int rc = _compress(_context, &img, swizzle, outp + outputOffset, (nuint)size, 0);
             if (rc != 0) throw new InvalidOperationException($"astcenc_compress_image({width}x{height}) failed ({rc}): {Err(rc)}");
         }
+    }
+
+    /// <summary>Decodes an ASTC image (this encoder's block size) back to RGBA8, for checks.</summary>
+    public byte[] Decode(byte[] astc, int offset, int width, int height)
+    {
+        int size = OutputSize(width, height);
+        if (offset < 0 || offset + size > astc.Length) throw new ArgumentException($"ASTC {width}x{height} needs {size} bytes at {offset} of {astc.Length}");
+        var rgba = new byte[width * height * 4];
+        fixed (byte* inp = astc)
+        fixed (byte* outp = rgba)
+        {
+            var slice = stackalloc nint[1];
+            slice[0] = (nint)outp;
+            var img = new AstcImage { DimX = (uint)width, DimY = (uint)height, DimZ = 1, DataType = TypeU8, Data = (nint)slice };
+            uint* swizzle = stackalloc uint[4] { 0, 1, 2, 3 };
+            int rc = _decompress(_context, inp + offset, (nuint)size, &img, swizzle, 0);
+            if (rc != 0) throw new InvalidOperationException($"astcenc_decompress_image({width}x{height}) failed ({rc}): {Err(rc)}");
+        }
+        return rgba;
     }
 
     public void Dispose()

@@ -269,7 +269,9 @@ overload resolution.
   to 0 ("don't check") in place (`AddressablesCatalog.cs`).
 - Shaders: the Linux build's Vulkan SPIR-V (or, for OpenGL-only shaders, its GLSL via glslang) goes through
   SPIRV-Cross to MSL and is written in Unity's Metal sub-program format (learned from reference builds of `testproj`).
-- Textures: decode BC1–7, then encode ASTC with astcenc.
+- Textures (Texture2D and Cubemap): decode BC1/3/7, then encode ASTC with astcenc. Crunched DXT (Unity's crunch fork,
+  vendored decoder in `Textures/crunch/`) is unpacked to DXT first. Left as DXT, iOS decrunches and decompresses on the
+  device, and for cubemaps (skyboxes) that comes out as vertical stripes.
 - Built-in resources: swapped for the iOS versions from the user's Unity install, with every referenced PathID checked.
 
 ## Touch controls
@@ -285,7 +287,8 @@ overload resolution.
   means mouse-look gameplay. Only then does the overlay show and claim touches; otherwise every touch goes to Unity,
   where touches act as the mouse (menus, level-up choices).
 - **Overlay (`bonk_touch.mm`).** A floating joystick on the left half presses WASD (eight directions), and buttons on
-  the right press Space (jump), Left Ctrl (slide), E (interact) and Escape (pause): the common PC defaults. Touches
+  the right press Space (jump), Left Ctrl (slide), E (interact), Escape (pause) and Tab (map, held): the common PC
+  defaults. Touches
   elsewhere fall through to Unity's view, so dragging on the right turns the camera as the mouse. Unity's view is made
   non-exclusive so the joystick and a camera drag work at the same time.
 - **Frame rate.** `Application.targetFrameRate = -1` means "as fast as vsync allows" on desktop but 30 fps on iOS; the
