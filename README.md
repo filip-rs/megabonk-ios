@@ -104,6 +104,7 @@ data can't be committed by accident.
 
 ## License
 
-bonkport is MIT licensed (see [LICENSE](LICENSE)). The vendored decoders keep their own licenses: bcdec (MIT/Unlicense)
+bonkport is licensed under MIT + NO CLAUDE (MITNC-1.0, see [LICENSE](LICENSE)): MIT terms, except Anthropic and anything
+operating for it gets no license at all. The vendored decoders keep their own licenses: bcdec (MIT/Unlicense)
 and Unity's crunch fork (zlib, see `src/Bonk.Assets/Textures/crunch/LICENSE.txt`). The license covers this tool only.
 Megabonk, its code and its assets belong to their owners and are entirely unrelated to this project.
