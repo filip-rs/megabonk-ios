@@ -3,6 +3,8 @@
 Play **Megabonk** on iPhone. `bonkport` turns your Steam copy of megabonk into an iPhone app (`.ipa`)
 that you sideload onto your phone, with added touch controls.
 
+![Megabonk running on an iPhone 15 Pro with touch controls](docs/screenshot.jpg)
+
 > **There is no code from the game in this repo!** Everything game-related is read from your own
 > install at build time and written to `work/` (git-ignored). The `.ipa` you build contains the game, so it is for
 > your personal use only. Please don't share it. This project is not affiliated with or endorsed by Vedinad/Danidev
