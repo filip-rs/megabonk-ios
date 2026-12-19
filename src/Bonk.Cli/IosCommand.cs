@@ -23,11 +23,11 @@ internal static partial class IosCommand
     {
         var sw = Stopwatch.StartNew();
         var repo = ReferenceCommand.FindRepoRoot();
-        var sdk = Path.GetFullPath(opts.Get("sdk") ?? Path.Combine(repo, "work", "ios-sdk", "iPhoneOS.sdk"));
+        var sdk = Path.GetFullPath(opts.Get("sdk") ?? Path.Combine(opts.Work, "ios-sdk", "iPhoneOS.sdk"));
         if (!Directory.Exists(sdk))
             throw new DirectoryNotFoundException($"no iPhoneOS SDK at {sdk}: run the ios-sdk workflow (gh workflow run ios-sdk.yml), download it and unpack it there");
         var clangRt = Path.Combine(Path.GetDirectoryName(sdk)!, "libclang_rt.ios.a");
-        var iosRef = Path.GetFullPath(opts.Get("ios-ref") ?? Path.Combine(repo, "work", "testproj", "ios-xcode"));
+        var iosRef = Path.GetFullPath(opts.Get("ios-ref") ?? Path.Combine(opts.Work, "testproj", "ios-xcode"));
         if (!File.Exists(Path.Combine(iosRef, "Classes", "UnityAppController.mm")))
             throw new DirectoryNotFoundException($"no iOS export of testproj at {iosRef}: run Unity with -executeMethod BonkBuild.IosXcode -bonkOut {iosRef}");
         var dataSrc = opts.Get("data"); // an iOS Data folder made by Unity (testproj); otherwise converted from the game's
@@ -88,7 +88,8 @@ internal static partial class IosCommand
         // ---- Bundle: Info.plist, Data ----
         var sdkVersion = Regex.Match(Path.GetFileName(sdk.TrimEnd('/')), @"\d+(\.\d+)*").Value is { Length: > 0 } v ? v
             : File.Exists(Path.Combine(sdk, "SDKSettings.json")) ? Regex.Match(await File.ReadAllTextAsync(Path.Combine(sdk, "SDKSettings.json")), "\"Version\"\\s*:\\s*\"([0-9.]+)\"").Groups[1].Value : "";
-        await WriteInfoPlistAsync(Path.Combine(iosRef, "Info.plist"), Path.Combine(appDir, "Info.plist"), name, bundleId, opts.Get("orientation") ?? "landscape", sdkVersion);
+        await WriteInfoPlistAsync(Path.Combine(iosRef, "Info.plist"), Path.Combine(appDir, "Info.plist"), name, bundleId, opts.Get("orientation") ?? "landscape", sdkVersion,
+            pb.Game, opts.Get("icon"), appDir);
         if (dataSrc is not null) CopyData(dataSrc, Path.Combine(appDir, "Data"), pb.Game.DataDir);
         else
         {
@@ -187,7 +188,8 @@ internal static partial class IosCommand
     /// The exported Info.plist with names filled in, a plain launch screen (no storyboard) and the orientation, written
     /// as a binary plist like Xcode does.
     /// </summary>
-    private static Task WriteInfoPlistAsync(string template, string output, string name, string bundleId, string orientation, string sdkVersion)
+    private static async Task WriteInfoPlistAsync(string template, string output, string name, string bundleId, string orientation, string sdkVersion,
+        Bonk.Il2Cpp.GameInstall game, string? icon, string appDir)
     {
         var d = Plist.ReadXml(template);
         d["CFBundleExecutable"] = name;
@@ -208,11 +210,12 @@ internal static partial class IosCommand
         d["UISupportedInterfaceOrientations"] = orientation == "portrait"
             ? new List<object> { "UIInterfaceOrientationPortrait" }
             : new List<object> { "UIInterfaceOrientationLandscapeRight", "UIInterfaceOrientationLandscapeLeft" };
+        var iconSource = await AppIcon.WriteAsync(game, icon, appDir, d);
+        Console.WriteLine(iconSource is null ? "icon: none found (pass --icon <image>)" : $"icon: {iconSource}");
         foreach (var kv in d.ToList())
             if (kv.Value is string v && v.Contains("$(") || kv.Value is string w && w.Contains("${"))
                 throw new InvalidDataException($"Info.plist: {kv.Key} still has an unexpanded variable ({kv.Value})");
         Plist.WriteBinary(d, output);
-        return Task.CompletedTask;
     }
 
     /// <summary>

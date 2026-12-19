@@ -33,6 +33,9 @@ globalgamemanagers*
 *.exe
 *.pdb
 
+# Your own artwork for --icon (game art is never committed)
+/icon.*
+
 # Signing material
 *.p12
 *.mobileprovision

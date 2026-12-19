@@ -2,10 +2,11 @@
 # cross-compiled and linked on Linux. This job never sees any game files: the game is translated, compiled and
 # packaged locally, and the resulting IPA is unsigned (sign it on the device or with your own tools).
 #
-# Run it from the Actions tab (or `gh workflow run ios-sdk.yml`), then fetch the result with
-#   gh run download --name ios-sdk --dir work/ios-sdk
-# and unpack it with `tar --warning=no-unknown-keyword -C work/ios-sdk -xf work/ios-sdk/iPhoneOS*.sdk.tar.xz`.
-# The Xcode and SDK license terms apply to what you download.
+# Run it in a PRIVATE repository: artifacts of a public repository can be downloaded by anyone, and Apple's SDK must
+# not be redistributed. The job refuses to run in a public one. Copy this file into a new private repository, run it
+# from the Actions tab (or `gh workflow run ios-sdk.yml -R <you>/<repo>`), then put the download into work/ios-sdk:
+#   gh run download -R <you>/<repo> --name ios-sdk --dir work/ios-sdk     (or the ios-sdk.zip from the browser)
+# `bonkport build` unpacks it. The Xcode and SDK license terms apply to what you download.
 name: ios-sdk
 
 on:
@@ -15,7 +16,15 @@ permissions:
   contents: read
 
 jobs:
+  public-repository:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Run this workflow in a private repository: artifacts of public repositories are downloadable by anyone, and the iOS SDK must not be redistributed."
+          exit 1
   sdk:
+    if: ${{ github.event.repository.private }}
     runs-on: macos-15
     timeout-minutes: 20
     steps:

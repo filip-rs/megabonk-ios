@@ -91,6 +91,7 @@ internal static class MatchRuntimeCommand
         }
 
         // ---- Region classification: generated code (translate) vs runtime (bridge to native iOS libil2cpp) ----
+        int blockers = -1; // unknown until classified
         if (nameIsGenerated.Count > 0)
         {
             var textSec = targetElf.RequireSection(".text");
@@ -155,6 +156,7 @@ internal static class MatchRuntimeCommand
                 var fp = target.Functions[addr];
                 Console.WriteLine($"  {n,7:N0}  0x{addr:x}  {fp.Size} bytes, {fp.InstructionCount} insns, calls → {string.Join(", ", fp.OutgoingCalls.Take(3).Select(c => matches.TryGetValue(c, out var cm) ? Short(cm.Name) : $"0x{c:x}"))}");
             }
+            blockers = reach.Count;
             File.WriteAllLines(Path.Combine(outDir, "blockers.tsv"),
                 reach.OrderByDescending(kv => kv.Value).Select(kv => $"0x{kv.Key:x}\t{kv.Value}"));
         }
@@ -166,7 +168,8 @@ internal static class MatchRuntimeCommand
             Console.WriteLine($"  {n,9:N0} calls  0x{addr:x}  {(fp is null ? "(no FDE)" : $"{fp.Size} bytes, {fp.InstructionCount} insns")}");
         }
         Console.WriteLine($"wrote {outDir}  ({sw.Elapsed.TotalSeconds:F1}s)");
-        return Task.FromResult(matchedTargets == runtime.Count ? 0 : 3);
+        // Unnamed callees that translated code never calls through the bridge are harmless; blockers are not.
+        return Task.FromResult(blockers == 0 ? 0 : 3);
     }
 
     /// <summary>IL2CPP output (il2cppOutput/*.cpp) and native source plugins compiled with it count as generated code.</summary>

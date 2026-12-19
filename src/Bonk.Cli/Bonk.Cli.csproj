@@ -10,4 +10,7 @@
     <ProjectReference Include="../Bonk.Assets/Bonk.Assets.csproj" />
     <ProjectReference Include="../Bonk.Translator/Bonk.Translator.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="StbImageSharp" Version="2.30.16" />
+  </ItemGroup>
 </Project>

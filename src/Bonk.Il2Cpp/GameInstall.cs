@@ -105,23 +105,30 @@ public sealed partial class GameInstall
         return (unityVersion, platform);
     }
 
-    /// <summary>Finds installs of a Steam game folder (e.g. "Megabonk") across all Steam library folders.</summary>
-    public static IEnumerable<string> FindSteamInstalls(string folderName)
+    /// <summary>The Steam client folders on this machine (native, Flatpak, macOS), symlinks resolved.</summary>
+    public static IReadOnlyList<string> SteamRoots()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var steamRoots = new[]
+        var candidates = new[]
         {
             Path.Combine(home, ".local/share/Steam"),
             Path.Combine(home, ".steam/steam"),
             Path.Combine(home, ".var/app/com.valvesoftware.Steam/.local/share/Steam"),
             Path.Combine(home, "Library/Application Support/Steam"),
         };
+        // ~/.steam/steam is usually a symlink to ~/.local/share/Steam; resolve so roots aren't listed twice.
+        return candidates.Where(Directory.Exists)
+            .Select(link => (Directory.ResolveLinkTarget(link, returnFinalTarget: true)?.FullName ?? Path.GetFullPath(link)).TrimEnd('/'))
+            .Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Finds installs of a Steam game folder (e.g. "Megabonk") across all Steam library folders.</summary>
+    public static IEnumerable<string> FindSteamInstalls(string folderName)
+    {
         var libraries = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var link in steamRoots.Where(Directory.Exists))
+        foreach (var root in SteamRoots())
         {
-            // ~/.steam/steam is usually a symlink to ~/.local/share/Steam; resolve so libraries aren't listed twice.
-            var root = Directory.ResolveLinkTarget(link, returnFinalTarget: true)?.FullName ?? Path.GetFullPath(link);
-            libraries.Add(root.TrimEnd('/'));
+            libraries.Add(root);
             var vdf = Path.Combine(root, "steamapps", "libraryfolders.vdf");
             if (!File.Exists(vdf)) continue;
             foreach (Match m in VdfPathRegex().Matches(File.ReadAllText(vdf)))

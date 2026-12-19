@@ -19,6 +19,7 @@ namespace Bonk.Cli
             {
                 return args[0] switch
                 {
+                    "build" => await BuildCommand.RunAsync(opts),
                     "inspect" => await InspectCommand.RunAsync(opts),
                     "reference" => await ReferenceCommand.RunAsync(opts),
                     "match-runtime" => await MatchRuntimeCommand.RunAsync(opts),
@@ -28,6 +29,7 @@ namespace Bonk.Cli
                     "rehost" => await RehostCommand.RunAsync(opts),
                     "ios" => await IosCommand.RunAsync(opts),
                     "assets-dump" => await AssetsDumpCommand.RunAsync(opts),
+                    "icon" => await AppIcon.PreviewAsync(opts),
                     _ => Unknown(args[0]),
                 };
             }
@@ -54,9 +56,13 @@ namespace Bonk.Cli
                 usage: bonkport <command> [options]
 
                 commands:
+                  build          Everything, from the game install to work/ios/<Name>.ipa: checks prerequisites, then
+                                 runs reference, match-runtime, translate and ios (finished steps are skipped).
+                                 Options: --icon <image>, --force (redo every step), --unity, --jobs <n>.
                   inspect        Validate a game install and report everything the port pipeline depends on.
-                  reference      Build the runtime reference: testproj as a Linux IL2CPP player with the game's
-                                 Unity version, plus a relink that keeps every libil2cpp function.
+                  reference      Unity builds of testproj with the game's Unity version: a Linux IL2CPP player plus a
+                                 relink that keeps every libil2cpp function, reference asset bundles (Linux + iOS)
+                                 and an iOS export (--force rebuilds them).
                   match-runtime  Name the game's stripped IL2CPP runtime functions against the reference and
                                  split .text into generated code (translate) and runtime (bridge).
                   translate      Translate the generated code from x86-64 to C++ (work/translated).
@@ -70,7 +76,9 @@ namespace Bonk.Cli
                   ios            Build the unsigned iOS app (work/ios/<Name>.ipa): translated code for arm64,
                                  the IL2CPP runtime and Unity's iOS player from your Unity install, cross-
                                  compiled on Linux. Options: --data <iOS Data folder>, --sdk <iPhoneOS.sdk>,
-                                 --ios-ref <iOS export of testproj>, --name, --bundle-id, --orientation.
+                                 --ios-ref <iOS export of testproj>, --name, --bundle-id, --orientation,
+                                 --icon <PNG/JPEG> (default: made from the game's Steam artwork).
+                  icon           Write the app icon the build would use to work/icon/ (--icon <image> to try your own).
 
                 common options:
                   --game <dir>     Game install folder (default: auto-detect Steam 'Megabonk').

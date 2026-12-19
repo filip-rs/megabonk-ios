@@ -201,6 +201,25 @@ public sealed class IosDataBuilder
         return new Report(serialized, bundles, copied, bytes, shaders, computes, textures, skipped);
     }
 
+    /// <summary>
+    /// The names of the shaders in a serialized file (for the game's unity_builtin_extra: the built-in shaders the game
+    /// uses, which the iOS export of our test project must include so its unity_builtin_extra has their iOS versions).
+    /// </summary>
+    public static List<string> ShaderNames(string path, TypeTreeDatabase trees)
+    {
+        var manager = new AssetsManager();
+        try
+        {
+            var inst = manager.LoadAssetsFile(path, false);
+            var names = new List<string>();
+            foreach (var info in inst.file.AssetInfos.Where(i => i.TypeId == 48))
+                if (ShaderConverter.ReadField(manager, inst, info, trees)?["m_ParsedForm"]["m_Name"].AsString is { Length: > 0 } name)
+                    names.Add(name);
+            return names.Distinct(StringComparer.Ordinal).ToList();
+        }
+        finally { manager.UnloadAll(true); }
+    }
+
     /// <summary>Where a desktop Data file goes in the iOS Data folder, or null to leave it out.</summary>
     private static string? MapPath(string rel)
     {

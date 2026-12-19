@@ -1,5 +1,22 @@
 # Architecture
 
+## Repository layout
+
+```
+src/Bonk.Cli          command-line front end (bonkport): build, reference, match-runtime, translate, ios, ...
+src/Bonk.Elf          ELF64 loader, .eh_frame/.eh_frame_hdr, symbols, PLT/GOT
+src/Bonk.Il2Cpp       game install discovery, global-metadata.dat and IL2CPP registration readers
+src/Bonk.Assets       Unity serialized files and bundles: shader, texture and Addressables conversion for iOS
+src/Bonk.Translator   code survey, runtime matcher, x86-64 → C++ translator (X86/)
+runtime/xlat/         header included by translated code: guest CPU state and exact x86 semantics
+runtime/              C/C++/ObjC code compiled into the app (bridge, port glue, touch controls, iOS main,
+                      loopback + re-host harnesses)
+testproj/             our own tiny Unity project: runtime reference builds, reference bundles, iOS export and
+                      translator test oracle (no game content)
+tests/                xunit tests (C++ fixtures compiled with the host clang at test time)
+tools/git-hooks/      pre-commit guard against committing game-derived files (git config core.hooksPath tools/git-hooks)
+```
+
 ## Why static translation
 
 An IL2CPP player build ships C# code only as native machine code (`GameAssembly.so`/`.dll`) plus
@@ -255,6 +272,12 @@ on a GitHub macOS runner, which never sees game files. The pieces:
   object directly. It also copies stdout/stderr to `Documents/player.log`, readable in the Files app.
 - **Bundle:** the exported Info.plist with names filled in, `UILaunchScreen` instead of storyboards (which would need
   `ibtool`), the data image, and a Data folder.
+- **Icon (`AppIcon.cs`):** loose PNGs named by `CFBundleIcons` (an asset catalog would need `actool`). The picture is
+  `--icon <image>`, or else made from the game's Steam artwork (library capsule, center square, with the logo on top)
+  from the Steam client's cache or Steam's public CDN, or else the game's window icon. No artwork is in the repository.
+- **`bonkport build`** checks the prerequisites, unpacks the SDK download, and runs reference → match-runtime →
+  translate → ios. A stamp of the game's code and metadata (`work/build-stamp.txt`) tells it when a game update needs
+  the game-specific steps again.
 
 Platform type spellings differ. The reference build's demangled names are x86-64 Linux ones, where `long` is both
 `int64_t` and `intptr_t`; on iOS `int64_t` is `long long`. Bridges therefore pass pointers whose spelling came from
